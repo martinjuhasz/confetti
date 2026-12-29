@@ -230,9 +230,14 @@ pub struct Kind {
 impl Kind {
     /// `PayloadType` im Profil. Beim Zertifikat hängt er von der gewählten Rolle ab.
     pub fn payload_type<'a>(&'a self, fields: &'a Map<String, Value>) -> &'a str {
-        if self.id == "certificate" {
+        if self.id == "certificate" || self.id == "raw" {
+            let key = if self.id == "raw" {
+                "payload_type"
+            } else {
+                "role"
+            };
             fields
-                .get("role")
+                .get(key)
                 .and_then(Value::as_str)
                 .unwrap_or(self.payload_type)
         } else {
@@ -746,11 +751,116 @@ pub fn check(
         }
     }
 
+    if kind.id == "raw" {
+        // Die Art des Payloads steht im XML; gemerkt wird sie für Listen und Vorschau.
+        let payload_type = match out.set.get("xml") {
+            Some(xml) => parse_raw(xml).map(|(payload_type, _)| payload_type),
+            None => match fields.get("payload_type") {
+                Some(Value::String(s))
+                    if !s.is_empty()
+                        && s.len() <= 200
+                        && s.chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) =>
+                {
+                    Ok(s.clone())
+                }
+                _ => Err("Bitte den Inhalt neu einfügen.".to_owned()),
+            },
+        };
+        match payload_type {
+            Ok(payload_type) => {
+                out.fields
+                    .insert("payload_type".into(), json!(payload_type));
+            }
+            Err(message) if !errors.iter().any(|e| e.field == "xml") => errors.push(FieldError {
+                field: "xml".into(),
+                message,
+            }),
+            Err(_) => {}
+        }
+    }
+
     if errors.is_empty() {
         Ok(out)
     } else {
         Err(errors)
     }
+}
+
+/// Liest einen rohen Payload: ein einzelnes `<dict>` (auch als ganzes Plist-Dokument) mit `PayloadType`.
+pub fn parse_raw(xml: &str) -> Result<(String, plist::Dictionary), String> {
+    let text = xml.trim();
+    let document =
+        if text.starts_with("<?xml") || text.starts_with("<plist") || text.starts_with("<!DOCTYPE")
+        {
+            text.to_owned()
+        } else {
+            format!("<plist version=\"1.0\">{text}</plist>")
+        };
+    let value = plist::Value::from_reader_xml(document.as_bytes())
+        .map_err(|e| format!("Kein gültiges Plist-XML: {e}"))?;
+    let dict = value
+        .into_dictionary()
+        .ok_or("Erwartet wird ein einzelnes <dict> mit den Schlüsseln des Payloads.")?;
+    let payload_type = match dict.get("PayloadType").and_then(plist::Value::as_string) {
+        Some("Configuration") => {
+            return Err(
+                "Das ist ein ganzes Profil. Dafür gibt es „Importieren“ in der Profilliste.".into(),
+            );
+        }
+        Some(t) if !t.is_empty() => t.to_owned(),
+        _ => return Err("Der Schlüssel PayloadType fehlt.".into()),
+    };
+    Ok((payload_type, dict))
+}
+
+/// Die Platzhalter `{{name}}` in einem Text, in der Reihenfolge ihres Auftretens.
+pub fn placeholders(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else { break };
+        let key = &after[..end];
+        if valid_variable(key) {
+            found.push(key);
+            rest = &after[end + 2..];
+        } else {
+            rest = after;
+        }
+    }
+    found
+}
+
+/// Namen von Platzhaltern: Kleinbuchstaben, Ziffern und Unterstrich, höchstens 30 Zeichen.
+pub fn valid_variable(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 30
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Ersetzt Platzhalter durch die Werte einer Person. Unbekannte bleiben stehen.
+pub fn fill(text: &str, values: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        match after.find("}}").map(|end| (&after[..end], end)) {
+            Some((key, end)) if values.contains_key(key) => {
+                out.push_str(&rest[..start]);
+                out.push_str(&values[key]);
+                rest = &after[end + 2..];
+            }
+            _ => {
+                out.push_str(&rest[..start + 2]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn check_text(
@@ -772,6 +882,10 @@ fn check_text(
     }
     if text.chars().any(char::is_control) {
         return Err(error(field, "Enthält unzulässige Steuerzeichen."));
+    }
+    // Mit Platzhalter steht der endgültige Wert erst je Person fest.
+    if !placeholders(text).is_empty() {
+        return Ok(Some(json!(text)));
     }
     let problem = match format {
         Format::Plain => None,

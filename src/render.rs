@@ -34,6 +34,9 @@ pub struct PayloadData {
     pub fields: Map<String, Value>,
     /// Namen der gesetzten geheimen Felder.
     pub secrets: Vec<String>,
+    /// Fingerabdruck je Geheimnis, nur in veröffentlichten Ständen; dient dem Vergleich zweier Versionen.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub marks: HashMap<String, String>,
 }
 
 /// Geheimnisse je Payload-UUID und Feld.
@@ -115,6 +118,31 @@ fn render_payload(
     let fields = &payload.fields;
 
     let mut dict = Dictionary::new();
+    if kind.id == "raw" {
+        // Der Inhalt kommt unverändert aus dem gespeicherten XML; nur die Kennungen setzt Mopo.
+        if let Secrets::Real(map) = secrets {
+            let xml = map
+                .get(&payload.uuid)
+                .and_then(|m| m.get("xml"))
+                .context("Inhalt des rohen Payloads fehlt")?;
+            dict = payloads::parse_raw(xml).map_err(anyhow::Error::msg)?.1;
+        } else {
+            dict.insert("(Inhalt)".into(), "(XML, verschlüsselt gespeichert)".into());
+        }
+        if !dict.contains_key("PayloadDisplayName") {
+            dict.insert("PayloadDisplayName".into(), kind.title(fields).into());
+        }
+        if !dict.contains_key("PayloadVersion") {
+            dict.insert("PayloadVersion".into(), 1.into());
+        }
+        dict.insert("PayloadType".into(), kind.payload_type(fields).into());
+        dict.insert(
+            "PayloadIdentifier".into(),
+            format!("{}.{}", snapshot.identifier, payload.uuid).into(),
+        );
+        dict.insert("PayloadUUID".into(), payload.uuid.clone().into());
+        return Ok(dict);
+    }
     dict.insert("PayloadType".into(), kind.payload_type(fields).into());
     dict.insert("PayloadVersion".into(), 1.into());
     dict.insert(
@@ -264,6 +292,37 @@ pub fn german_date(unix_seconds: i64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!("{day:02}.{month:02}.{year}")
+}
+
+/// Setzt in ein fertiges Profil die Werte einer Person ein: überall, wo `{{name}}` steht.
+pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Vec<u8>> {
+    fn walk(value: &mut Plist, values: &HashMap<String, String>) {
+        match value {
+            Plist::String(s) if s.contains("{{") => *s = payloads::fill(s, values),
+            Plist::Data(bytes) => {
+                // Manche Geheimnisse stehen als Binärdaten im Profil (etwa der Schlüssel eines IPsec-VPN).
+                if let Ok(text) = std::str::from_utf8(bytes)
+                    && text.contains("{{")
+                {
+                    *bytes = payloads::fill(text, values).into_bytes();
+                }
+            }
+            Plist::Array(items) => items.iter_mut().for_each(|v| walk(v, values)),
+            Plist::Dictionary(dict) => dict.iter_mut().for_each(|(_, v)| walk(v, values)),
+            _ => {}
+        }
+    }
+    let mut root = Plist::from_reader_xml(profile).context("fertiges Profil lesen")?;
+    // Name und Beschreibung des Profils bleiben, wie sie sind; ersetzt wird nur in den Inhalten.
+    if let Some(Plist::Array(content)) = root
+        .as_dictionary_mut()
+        .and_then(|d| d.get_mut("PayloadContent"))
+    {
+        content.iter_mut().for_each(|v| walk(v, values));
+    }
+    let mut out = Vec::new();
+    root.to_writer_xml(&mut out)?;
+    Ok(out)
 }
 
 /// Einfache JSON-Werte als Plist; Listen nur aus Texten und Zahlen.

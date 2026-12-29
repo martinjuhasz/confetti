@@ -1,7 +1,7 @@
 # Mopo
 
 Portal für iOS-Konfigurationsprofile: Profile pflegen und per Link oder per MDM auf iPhone und iPad bringen.
-Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 3 (Profile pflegen und veröffentlichen, Auslieferung per Link oder an angemeldete Leser, Protokoll, 22 Profilarten).
+Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 4 (Profile pflegen und veröffentlichen, Auslieferung per Link oder an angemeldete Leser, Protokoll, 22 Profilarten, rohe Payloads, Import, Versionsvergleich, Varianten je Person).
 
 ## Aufbau
 
@@ -30,6 +30,17 @@ Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gru
   Die Schlüsselnamen folgen Apples Schema (`apple/device-management`, Stand Dezember 2026).
 - Am Profil selbst: Hinweistext vor der Installation (`ConsentText`) und ein Tag, an dem das Gerät das Profil
   von selbst entfernt (`RemovalDate`).
+- Eigener Payload (XML): für alles, wofür es kein Formular gibt. Das `<dict>` eines Payloads wird unverändert
+  übernommen und wie ein Passwort verschlüsselt gespeichert; Kennung und UUID setzt Mopo.
+- Import: Eine vorhandene `.mobileconfig` (auch signiert, nicht verschlüsselt) wird zum Entwurf. Jeder Inhalt landet
+  im passenden Formular, wenn die Gegenprobe stimmt: Aus dem Übernommenen muss wieder jeder Schlüssel des Originals
+  mit demselben Wert entstehen. Sonst bleibt er unverändert als XML erhalten. Kennung und UUIDs des Originals
+  bleiben, wenn sie frei sind; dann ersetzt eine Version aus Mopo am Gerät das bisherige Profil.
+- Versionsvergleich: was sich zwischen zwei Versionen oder seit der letzten Version im Entwurf geändert hat.
+  Bei Passwörtern steht nur, dass sie sich geändert haben (erkannt an einem Prüfwert mit dem Hauptschlüssel).
+- Varianten je Person: Platzhalter wie `{{benutzer}}` in Textfeldern und Passwörtern, dazu je Person eigene Werte
+  (geheime verschlüsselt). Jeder Link und jede Freigabe gehört dann zu einer Person. Die Werte sind nicht Teil der
+  Version: Sie werden beim Laden eingesetzt und gelten sofort, ohne neue Version.
 - Passwörter und geheime Dateien liegen mit XChaCha20-Poly1305 verschlüsselt in der Datenbank, ebenso die fertige
   Datei jeder Version. Die Schnittstelle gibt sie nie aus; sie stehen nur in der geladenen `.mobileconfig`.
 - Der Schlüssel kommt aus `MOPO_MASTER_KEY`. Ohne ihn sind die gespeicherten Passwörter verloren; er gehört

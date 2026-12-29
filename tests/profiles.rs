@@ -466,6 +466,7 @@ fn sollstand_aller_arten() {
         uuid: format!("00000000-0000-4000-8000-0000000000{n:02}"),
         fields: fields(f),
         secrets: secrets.iter().map(|s| s.to_string()).collect(),
+        marks: HashMap::new(),
     };
     let der = STANDARD.encode([0x30u8, 0x03, 0x02, 0x01, 0x01]);
     let png = STANDARD.encode(b"\x89PNG\r\n\x1a\n");
@@ -615,6 +616,7 @@ fn sollstand_neuer_arten() {
         uuid: uuid(n),
         fields: fields(f),
         secrets: secrets.iter().map(|s| s.to_string()).collect(),
+        marks: HashMap::new(),
     };
     let der = STANDARD.encode([0x30u8, 0x03, 0x02, 0x01, 0x01]);
     let font = STANDARD.encode(b"OTTO\x00\x01");

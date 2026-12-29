@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
+	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile, type Variable } from '#lib';
 
 	interface Props {
 		kind: KindSpec;
@@ -7,10 +7,12 @@
 		payload?: Payload;
 		/** Alle Inhalte des Profils; daraus wählt ein Verweis (zum Beispiel ein WLAN sein Zertifikat). */
 		siblings?: Payload[];
+		/** Platzhalter des Profils; sie lassen sich in Textfeldern und Passwörtern verwenden. */
+		variables?: Variable[];
 		onsave: (body: PayloadBody) => Promise<void>;
 		oncancel: () => void;
 	}
-	let { kind, payload, siblings = [], onsave, oncancel }: Props = $props();
+	let { kind, payload, siblings = [], variables = [], onsave, oncancel }: Props = $props();
 
 	type Values = Record<string, string | number | boolean | StoredFile | null | undefined>;
 
@@ -76,6 +78,10 @@
 				} else body.fields[field.key] = value === '' || value === undefined ? null : value;
 			}
 		}
+		// Was der Dienst selbst an einem Inhalt führt (die Art eines rohen Payloads), reist unverändert mit.
+		for (const [key, value] of Object.entries(payload?.fields ?? {})) {
+			if (!kind.fields.some((f) => f.key === key)) body.fields[key] = value;
+		}
 		saving = true;
 		errors = {};
 		message = '';
@@ -98,6 +104,13 @@
 
 <form onsubmit={submit} novalidate>
 	{#if kind.notice}<p class="muted">{kind.notice}</p>{/if}
+	{#if variables.length}
+		<p class="help">
+			Platzhalter für Text- und Passwortfelder:
+			{#each variables as variable (variable.key)}<code>{`{{${variable.key}}}`}</code>{' '}{/each}
+			– beim Laden steht dort der Wert der jeweiligen Person.
+		</p>
+	{/if}
 
 	{#each kind.fields as field (field.key)}
 		{const input = $derived(field.input)}

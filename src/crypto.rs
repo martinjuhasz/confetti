@@ -41,6 +41,22 @@ impl MasterKey {
         Self(rand::random())
     }
 
+    /// Kurzer Fingerabdruck eines Geheimnisses, um zwei Stände zu vergleichen, ohne den Wert zu kennen.
+    /// Ohne den Hauptschlüssel lässt er sich weder berechnen noch durchprobieren.
+    pub fn fingerprint(&self, context: &str, plaintext: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"mopo-fingerprint\0");
+        hash.update(self.0);
+        hash.update((context.len() as u64).to_be_bytes());
+        hash.update(context.as_bytes());
+        hash.update(plaintext);
+        hash.finalize()[..8]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new(&self.0.into())
     }

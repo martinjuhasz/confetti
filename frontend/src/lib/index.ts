@@ -94,9 +94,56 @@ export interface ProfileSummary {
 	published_at: number | null;
 }
 
+/** Ein Platzhalter `{{key}}`, der je Person einen eigenen Wert bekommt. */
+export interface Variable {
+	key: string;
+	label: string;
+	secret: boolean;
+}
+
+/** Eine Person mit ihren Werten für die Platzhalter. */
+export interface Variant {
+	id: number;
+	name: string;
+	values: Record<string, string>;
+	/** Schlüssel der gespeicherten geheimen Werte; die Werte gibt der Dienst nicht heraus. */
+	secrets: string[];
+	/** Für jeden Platzhalter ist ein Wert da. */
+	complete: boolean;
+}
+
 export interface Profile extends ProfileSummary {
 	payloads: Payload[];
 	versions: Version[];
+	variables: Variable[];
+	variants: Variant[];
+}
+
+export interface DiffLine {
+	label: string;
+	before: string | null;
+	after: string | null;
+}
+
+export interface DiffChange {
+	title: string;
+	change: 'added' | 'removed' | 'changed';
+	lines: DiffLine[];
+}
+
+export interface Diff {
+	/** Ältere Seite; `null`, wenn es keine gibt. */
+	from: number | null;
+	/** Neuere Seite; `null` ist der Entwurf. */
+	to: number | null;
+	changes: DiffChange[];
+}
+
+export interface ImportResult {
+	profile: Profile;
+	imported: { title: string; mode: 'form' | 'raw' }[];
+	/** Kennung und UUID des Originals übernommen: Das Profil ersetzt am Gerät das bisherige. */
+	kept_identity: boolean;
 }
 
 export type LinkStatus = 'active' | 'expired' | 'revoked' | 'used';
@@ -110,6 +157,8 @@ export interface DownloadLink {
 	use_count: number;
 	last_used_at: number | null;
 	last_version: number | null;
+	/** Person, deren Werte der Link ausliefert. */
+	person: string | null;
 	status: LinkStatus;
 }
 
@@ -126,6 +175,8 @@ export interface Grant {
 	email: string | null;
 	granted: boolean;
 	all_profiles: boolean;
+	/** Person, deren Werte dieser Leser bekommt. */
+	variant_id: number | null;
 }
 
 /** Ein Profil, das der angemeldete Nutzer laden darf. */
@@ -135,6 +186,8 @@ export interface SharedProfile {
 	description: string;
 	version: number;
 	published_at: number;
+	/** Falsch, wenn das Profil je Person ausgeliefert wird und noch keine zugeordnet ist. */
+	loadable: boolean;
 }
 
 export interface AuditEntry {

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::Context;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -24,6 +24,7 @@ use crate::{
     payloads::{self, FieldError, Kind},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot, Stamp},
     session::AdminUser,
+    variants::{self, Variable, VariantOut},
 };
 
 pub fn routes() -> Router<AppState> {
@@ -98,6 +99,9 @@ pub struct ProfileDetail {
     pub summary: ProfileSummary,
     pub payloads: Vec<PayloadOut>,
     pub versions: Vec<VersionOut>,
+    /// Platzhalter des Profils; mit ihnen gibt es das Profil je Person.
+    pub variables: Vec<Variable>,
+    pub variants: Vec<VariantOut>,
 }
 
 type SummaryRow = (
@@ -157,7 +161,7 @@ type DraftRow = (
 );
 
 /// Der Entwurf eines Profils: Stand ohne Geheimnisse, dazu die Zeilen-IDs der Payloads in derselben Reihenfolge.
-async fn load_draft(
+pub(crate) async fn load_draft(
     conn: &mut SqliteConnection,
     id: i64,
 ) -> Result<(Snapshot, Vec<i64>), ApiError> {
@@ -198,6 +202,7 @@ async fn load_draft(
             uuid,
             fields: serde_json::from_str(&fields).context("gespeicherte Felder lesen")?,
             secrets: names.remove(&payload_id).unwrap_or_default(),
+            marks: HashMap::new(),
         });
     }
     Ok((
@@ -215,7 +220,7 @@ async fn load_draft(
     ))
 }
 
-fn secret_context(payload_uuid: &str, field: &str) -> String {
+pub(crate) fn secret_context(payload_uuid: &str, field: &str) -> String {
     format!("payload:{payload_uuid}:{field}")
 }
 
@@ -224,7 +229,7 @@ fn version_context(profile_uuid: &str, number: i64) -> String {
 }
 
 /// Entschlüsselt alle Geheimnisse des Entwurfs.
-async fn load_secrets(
+pub(crate) async fn load_secrets(
     conn: &mut SqliteConnection,
     key: &MasterKey,
     id: i64,
@@ -245,7 +250,7 @@ async fn load_secrets(
     Ok(map)
 }
 
-async fn touch(conn: &mut SqliteConnection, id: i64) -> Result<(), ApiError> {
+pub(crate) async fn touch(conn: &mut SqliteConnection, id: i64) -> Result<(), ApiError> {
     let done = sqlx::query("UPDATE profiles SET draft_dirty = 1, updated_at = ? WHERE id = ?")
         .bind(now())
         .bind(id)
@@ -257,7 +262,7 @@ async fn touch(conn: &mut SqliteConnection, id: i64) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn write_secrets(
+pub(crate) async fn write_secrets(
     conn: &mut SqliteConnection,
     key: &MasterKey,
     payload_id: i64,
@@ -286,7 +291,7 @@ async fn write_secrets(
     Ok(())
 }
 
-async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiError> {
+pub(crate) async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiError> {
     let mut conn = pool.acquire().await?;
     let row: Option<SummaryRow> = sqlx::query_as(&format!("{SUMMARY_SQL} WHERE p.id = ?"))
         .bind(id)
@@ -317,6 +322,8 @@ async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiErr
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
+    let variables = variants::variables(&mut conn, id).await?;
+    let variants = variants::list(&mut conn, id, &variables).await?;
     Ok(ProfileDetail {
         summary,
         payloads,
@@ -329,6 +336,8 @@ async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiErr
                 published_by,
             })
             .collect(),
+        variables,
+        variants,
     })
 }
 
@@ -351,20 +360,20 @@ async fn list(
 }
 
 #[derive(Debug, Deserialize)]
-struct ProfileInput {
-    name: String,
+pub(crate) struct ProfileInput {
+    pub(crate) name: String,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
     #[serde(default)]
-    organization: String,
+    pub(crate) organization: String,
     #[serde(default)]
-    removal_date: Option<String>,
+    pub(crate) removal_date: Option<String>,
     #[serde(default)]
-    consent_text: String,
+    pub(crate) consent_text: String,
 }
 
 impl ProfileInput {
-    fn checked(self) -> Result<Self, ApiError> {
+    pub(crate) fn checked(self) -> Result<Self, ApiError> {
         let clean = Self {
             name: self.name.trim().to_owned(),
             description: self.description.trim().to_owned(),
@@ -424,7 +433,7 @@ fn new_identifier(state: &AppState, uuid: &str) -> String {
     format!("{prefix}.{}", uuid.to_lowercase())
 }
 
-async fn insert_profile(
+pub(crate) async fn insert_profile(
     conn: &mut SqliteConnection,
     state: &AppState,
     input: &ProfileInput,
@@ -605,6 +614,12 @@ async fn duplicate(
         consent_text: draft.consent_text.clone(),
     };
     let (new_id, _) = insert_profile(&mut tx, &state, &input).await?;
+    // Platzhalter gehören zum Aufbau des Profils und ziehen mit; die Personen und ihre Werte nicht.
+    sqlx::query("UPDATE profiles SET variables = (SELECT variables FROM profiles WHERE id = ?) WHERE id = ?")
+        .bind(id)
+        .bind(new_id)
+        .execute(&mut *tx)
+        .await?;
     // Die Kopie bekommt eigene UUIDs; Verweise zwischen den Inhalten ziehen mit um.
     let uuids: HashMap<&str, String> = draft
         .payloads
@@ -661,7 +676,7 @@ async fn duplicate(
 // ---------------------------------------------------------------- Payloads
 
 /// UUID und Art der übrigen Inhalte eines Profils; darauf dürfen Verweise zeigen.
-async fn other_payloads(
+pub(crate) async fn other_payloads(
     conn: &mut SqliteConnection,
     profile_id: i64,
     except: Option<i64>,
@@ -839,6 +854,49 @@ fn xml_response(bytes: Vec<u8>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({ "xml": xml })))
 }
 
+/// Ein Platzhalter, der in den Inhalten vorkommt, aber nicht festgelegt ist.
+fn unknown_placeholder(
+    draft: &Snapshot,
+    secrets: &SecretMap,
+    known: &[Variable],
+) -> Option<String> {
+    fn texts<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+        match value {
+            Value::String(s) => out.push(s),
+            Value::Array(items) => items.iter().for_each(|v| texts(v, out)),
+            _ => {}
+        }
+    }
+    let mut all = Vec::new();
+    for payload in &draft.payloads {
+        // Dateien (Objekte mit Name und Inhalt) bleiben außen vor.
+        payload.fields.values().for_each(|v| texts(v, &mut all));
+        if let Some(own) = secrets.get(&payload.uuid) {
+            all.extend(own.values().map(String::as_str));
+        }
+    }
+    all.into_iter()
+        .flat_map(payloads::placeholders)
+        .find(|key| !known.iter().any(|v| v.key == *key))
+        .map(str::to_owned)
+}
+
+/// Trägt je Geheimnis einen Fingerabdruck ein, damit sich Versionen vergleichen lassen.
+pub(crate) fn mark_secrets(draft: &mut Snapshot, secrets: &SecretMap, key: &MasterKey) {
+    for payload in &mut draft.payloads {
+        if let Some(own) = secrets.get(&payload.uuid) {
+            payload.marks = own
+                .iter()
+                .map(|(field, value)| {
+                    let mark =
+                        key.fingerprint(&secret_context(&payload.uuid, field), value.as_bytes());
+                    (field.clone(), mark)
+                })
+                .collect();
+        }
+    }
+}
+
 /// Der Entwurf als Profil, mit geschwärzten Passwörtern.
 async fn preview_draft(
     _: AdminUser,
@@ -914,6 +972,14 @@ async fn publish(
     }
 
     let secrets = load_secrets(&mut tx, key, id).await?;
+    let known = variants::variables(&mut tx, id).await?;
+    if let Some(unknown) = unknown_placeholder(&draft, &secrets, &known) {
+        return Err(ApiError::Conflict(format!(
+            "Der Platzhalter {{{{{unknown}}}}} ist nicht festgelegt. Bitte unter „Personen“ anlegen oder aus dem Inhalt entfernen."
+        )));
+    }
+    let mut draft = draft;
+    mark_secrets(&mut draft, &secrets, key);
     let stamp = Stamp {
         number: latest.unwrap_or(0) + 1,
         published_at: now(),
@@ -994,6 +1060,9 @@ fn file_name(name: &str, number: i64) -> String {
     format!("{slug}-v{number}.mobileconfig")
 }
 
+/// Meldung, wenn ein Profil mit Platzhaltern ohne Person geladen werden soll.
+pub const NEEDS_PERSON: &str = "Dieses Profil gibt es nur je Person. Bitte eine Person wählen.";
+
 type VersionRow = (Vec<u8>, String, String, i64, i64, Option<i64>);
 
 /// Die fertige Datei einer Version, entschlüsselt.
@@ -1002,14 +1071,19 @@ pub struct VersionFile {
     pub number: i64,
     pub published_at: i64,
     pub archived: bool,
+    /// Die Person, deren Werte eingesetzt sind.
+    pub person: Option<String>,
     pub bytes: Vec<u8>,
 }
 
 /// Lädt eine Version eines Profils; ohne `number` die neueste. `None`, wenn es sie nicht gibt.
+/// Hat das Profil Platzhalter, werden die Werte der Person `variant` eingesetzt; ohne Person oder mit
+/// unvollständigen Werten gibt es einen Konflikt.
 pub async fn version_file(
     state: &AppState,
     profile_id: i64,
     number: Option<i64>,
+    variant: Option<i64>,
 ) -> Result<Option<VersionFile>, ApiError> {
     let row: Option<VersionRow> = sqlx::query_as(
         "SELECT v.sealed, p.uuid, p.name, v.number, v.published_at, p.archived_at
@@ -1024,11 +1098,23 @@ pub async fn version_file(
     let Some((sealed, uuid, profile_name, number, published_at, archived_at)) = row else {
         return Ok(None);
     };
-    let bytes = state
+    let mut bytes = state
         .config
         .master_key
         .open(&version_context(&uuid, number), &sealed)?;
+    let has_variables = {
+        let mut conn = state.db.acquire().await?;
+        !variants::variables(&mut conn, profile_id).await?.is_empty()
+    };
+    let mut person = None;
+    if has_variables {
+        let variant = variant.ok_or_else(|| ApiError::Conflict(NEEDS_PERSON.into()))?;
+        let (name, values) = variants::values(state, profile_id, variant).await?;
+        bytes = render::substitute(&bytes, &values)?;
+        person = Some(name);
+    }
     Ok(Some(VersionFile {
+        person,
         profile_name,
         number,
         published_at,
@@ -1050,7 +1136,13 @@ impl VersionFile {
                     header::CONTENT_DISPOSITION,
                     format!(
                         "attachment; filename=\"{}\"",
-                        file_name(&self.profile_name, self.number)
+                        file_name(
+                            &match &self.person {
+                                Some(person) => format!("{} {person}", self.profile_name),
+                                None => self.profile_name.clone(),
+                            },
+                            self.number
+                        )
                     ),
                 ),
                 (header::CACHE_CONTROL, "no-store".to_owned()),
@@ -1061,15 +1153,25 @@ impl VersionFile {
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct DownloadQuery {
+    /// Person, deren Werte eingesetzt werden.
+    variant: Option<i64>,
+}
+
 async fn download_version(
     AdminUser(user): AdminUser,
     State(state): State<AppState>,
     Path((id, number)): Path<(i64, i64)>,
+    Query(query): Query<DownloadQuery>,
 ) -> Result<Response, ApiError> {
-    let file = version_file(&state, id, Some(number))
+    let file = version_file(&state, id, Some(number), query.variant)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let text = format!("Version {number} als Datei geladen");
+    let text = match &file.person {
+        Some(person) => format!("Version {number} für {person} als Datei geladen"),
+        None => format!("Version {number} als Datei geladen"),
+    };
     audit::record(&state.db, &user.name, Some((id, &file.profile_name)), &text).await;
     Ok(file.into_response())
 }

@@ -173,6 +173,8 @@ Die Schätzungen sind meine Einschätzung für konzentrierte Arbeit, keine Messw
 
 Stand 2026-12-29: Phasen 0 bis 2 sind fertig und laufen auf winston unter `mopo.juhasz.io`; Installation und
 Aktualisierung ohne Dublette sind am iPhone mit einem Web-Clip geprüft.
+Phase 3 ist als v0.2.0 veröffentlicht, Phase 4 als v0.3.0. Phase 4 ist lokal geprüft (Tests und Probelauf im Browser),
+aber noch nicht am iPhone ausprobiert.
 
 Die Reihenfolge wurde am 2026-12-29 geändert: Weg B (MDM) steht am Ende, weil er ein Push-Zertifikat braucht und
 Weg A schon trägt. Die Phasen 3 bis 6 kommen ohne Zertifikat aus.

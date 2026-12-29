@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { formatTime, profileStatus, send, type Profile } from '#lib';
+	import { invalidateAll } from '$app/navigation';
+	import { formatTime, profileStatus, readFile, send, type ImportResult, type Profile } from '#lib';
 	import InstallSteps from '#lib/InstallSteps.svelte';
 	import type { PageProps } from './$types';
 
@@ -26,6 +27,28 @@
 			creating = false;
 		}
 	}
+
+	let imported = $state<ImportResult | null>(null);
+	let importError = $state('');
+	let importing = $state(false);
+	async function importFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		importing = true;
+		importError = '';
+		imported = null;
+		try {
+			if (file.size > 1_400_000) throw new Error('Die Datei ist größer als 1,4 MB.');
+			imported = await send<ImportResult>('POST', '/profiles/import', { file: await readFile(file) });
+			await invalidateAll();
+		} catch (e) {
+			importError = e instanceof Error ? e.message : 'Import fehlgeschlagen.';
+		} finally {
+			importing = false;
+			input.value = '';
+		}
+	}
 </script>
 
 <h1>Profile</h1>
@@ -45,7 +68,11 @@
 					{#if profile.description}<p>{profile.description}</p>{/if}
 					<p class="muted">Version {profile.version} vom {formatTime(profile.published_at)}</p>
 				</div>
-				<a class="btn load" href={`/api/shared/${profile.id}/download`} download>Laden</a>
+				{#if profile.loadable}
+					<a class="btn load" href={`/api/shared/${profile.id}/download`} download>Laden</a>
+				{:else}
+					<p class="muted wait">Wird noch für dich eingerichtet. Bitte einen Admin, dir deine Zugangsdaten zuzuordnen.</p>
+				{/if}
 			</section>
 		{/each}
 		<section class="card">
@@ -67,6 +94,43 @@
 		<button type="submit" class="primary" disabled={creating || !name.trim()}>Profil anlegen</button>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 	</form>
+
+	<section class="card">
+		<div class="row import">
+			<label class="btn">
+				{importing ? 'Importiere …' : 'Vorhandenes Profil importieren'}
+				<input class="visually-hidden" type="file" accept=".mobileconfig,application/x-apple-aspen-config" onchange={importFile} disabled={importing} />
+			</label>
+			<span class="help">Eine <code>.mobileconfig</code>-Datei, zum Beispiel aus dem Apple Configurator. Sie wird als Entwurf übernommen.</span>
+		</div>
+		{#if importError}<p class="error" role="alert">{importError}</p>{/if}
+		{#if imported}
+			{const raw = $derived(imported.imported.filter((i) => i.mode === 'raw').length)}
+			<div class="imported" role="status">
+				<strong>„{imported.profile.name}“ ist importiert.</strong>
+				<ul>
+					{#each imported.imported as item, i (i)}
+						<li>{item.title}{#if item.mode === 'raw'} <span class="tag">unverändert als XML</span>{/if}</li>
+					{/each}
+				</ul>
+				{#if raw > 0}
+					<p class="muted">
+						{raw === 1 ? 'Ein Inhalt passt' : `${raw} Inhalte passen`} in kein Formular und
+						{raw === 1 ? 'bleibt' : 'bleiben'} deshalb unverändert als XML erhalten. Verloren geht dabei nichts.
+					</p>
+				{/if}
+				<p class="muted">
+					{#if imported.kept_identity}
+						Kennung und UUID stammen aus der Datei: Eine Version aus Mopo ersetzt am Gerät das bisherige Profil.
+					{:else}
+						Die Kennung der Datei ist hier schon vergeben. Das Profil hat eine eigene bekommen und liegt am Gerät
+						neben dem bisherigen.
+					{/if}
+				</p>
+				<a class="btn" href={`/profile/${imported.profile.id}`}>Zum Profil</a>
+			</div>
+		{/if}
+	</section>
 
 	<section class="card">
 		{#if shown.length === 0}
@@ -121,6 +185,22 @@
 		color: var(--accent-text);
 		font-weight: 600;
 		padding: 0.6rem 1.6rem;
+	}
+	.wait {
+		max-width: 16rem;
+	}
+	.import {
+		align-items: center;
+	}
+	.import .help {
+		flex: 1;
+		min-width: 14rem;
+	}
+	.imported {
+		margin-top: 1rem;
+	}
+	.imported ul {
+		margin: 0.5rem 0;
 	}
 	.grow {
 		flex: 1;

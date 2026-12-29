@@ -3,6 +3,8 @@
 //! Ein Link liefert immer die neueste veröffentlichte Version. Wer den Link hat, bekommt die Passwörter
 //! im Klartext; deshalb laufen Links ab, lassen sich widerrufen und stehen nur als Hash in der Datenbank.
 
+use std::collections::HashMap;
+
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -22,6 +24,7 @@ use crate::{
     render::german_date,
     session::{self, AdminUser, CurrentUser},
     users::{Role, User},
+    variants,
 };
 
 pub fn api_routes() -> Router<AppState> {
@@ -65,6 +68,8 @@ pub struct Link {
     pub use_count: i64,
     pub last_used_at: Option<i64>,
     pub last_version: Option<i64>,
+    /// Die Person, deren Werte der Link ausliefert.
+    pub person: Option<String>,
     /// `active`, `expired`, `revoked` oder `used`.
     pub status: &'static str,
 }
@@ -79,9 +84,11 @@ type LinkRow = (
     i64,
     Option<i64>,
     Option<i64>,
+    Option<String>,
 );
 
-const LINK_COLUMNS: &str = "id, label, single_use, created_at, expires_at, revoked_at, use_count, last_used_at, last_version";
+const LINK_COLUMNS: &str = "id, label, single_use, created_at, expires_at, revoked_at, use_count, last_used_at, last_version,
+     (SELECT name FROM variants v WHERE v.id = download_links.variant_id)";
 
 fn link_status(
     single_use: bool,
@@ -111,6 +118,7 @@ fn link(row: LinkRow) -> Link {
         use_count,
         last_used_at,
         last_version,
+        person,
     ) = row;
     Link {
         id,
@@ -121,6 +129,7 @@ fn link(row: LinkRow) -> Link {
         use_count,
         last_used_at,
         last_version,
+        person,
         status: link_status(single_use, expires_at, revoked_at, use_count),
     }
 }
@@ -147,6 +156,9 @@ struct LinkInput {
     hours: i64,
     #[serde(default)]
     single_use: bool,
+    /// Person, deren Werte der Link ausliefert; nötig, wenn das Profil Platzhalter hat.
+    #[serde(default)]
+    variant_id: Option<i64>,
 }
 
 /// Legt einen Link an. Adresse und QR-Code gibt es nur in dieser Antwort; gespeichert wird der Hash.
@@ -176,18 +188,41 @@ async fn create_link(
     if !errors.is_empty() {
         return Err(ApiError::Invalid(errors));
     }
-    if profiles::version_file(&state, id, None).await?.is_none() {
+    let published: Option<(i64,)> =
+        sqlx::query_as("SELECT 1 FROM profile_versions WHERE profile_id = ? LIMIT 1")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    if published.is_none() {
         return Err(ApiError::Conflict(
             "Das Profil hat noch keine veröffentlichte Version.".into(),
         ));
     }
+    let has_variables = {
+        let mut conn = state.db.acquire().await?;
+        !variants::variables(&mut conn, id).await?.is_empty()
+    };
+    let variant_id = match (has_variables, input.variant_id) {
+        (false, _) => None,
+        (true, None) => {
+            return Err(ApiError::Invalid(vec![FieldError {
+                field: "variant_id".into(),
+                message: "Bitte die Person wählen, für die der Link ist.".into(),
+            }]));
+        }
+        (true, Some(variant)) => {
+            // Prüft zugleich, dass die Person zu diesem Profil gehört und alle Werte hat.
+            variants::values(&state, id, variant).await?;
+            Some(variant)
+        }
+    };
 
     let token = session::random_token();
     let t = now();
-    let row: LinkRow = sqlx::query_as(&format!(
-        "INSERT INTO download_links (profile_id, token_hash, label, single_use, created_by, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING {LINK_COLUMNS}"
-    ))
+    let (link_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO download_links (profile_id, token_hash, label, single_use, created_by, created_at, expires_at, variant_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
     .bind(id)
     .bind(session::hash_token(&token))
     .bind(&label)
@@ -195,6 +230,13 @@ async fn create_link(
     .bind(user.id)
     .bind(t)
     .bind(t + input.hours * 3600)
+    .bind(variant_id)
+    .fetch_one(&state.db)
+    .await?;
+    let row: LinkRow = sqlx::query_as(&format!(
+        "SELECT {LINK_COLUMNS} FROM download_links WHERE id = ?"
+    ))
+    .bind(link_id)
     .fetch_one(&state.db)
     .await?;
 
@@ -314,7 +356,7 @@ fn unavailable(status: StatusCode, reason: &str) -> Response {
     )
 }
 
-type OpenLinkRow = (i64, i64, String, bool, i64, Option<i64>, i64);
+type OpenLinkRow = (i64, i64, String, bool, i64, Option<i64>, i64, Option<i64>);
 
 struct OpenLink {
     id: i64,
@@ -329,14 +371,16 @@ struct OpenLink {
 async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> {
     let internal = |e: ApiError| e.into_response();
     let row: Option<OpenLinkRow> = sqlx::query_as(
-        "SELECT id, profile_id, label, single_use, expires_at, revoked_at, use_count
+        "SELECT id, profile_id, label, single_use, expires_at, revoked_at, use_count, variant_id
          FROM download_links WHERE token_hash = ?",
     )
     .bind(session::hash_token(token))
     .fetch_optional(&state.db)
     .await
     .map_err(|e| internal(e.into()))?;
-    let Some((id, profile_id, label, single_use, expires_at, revoked_at, use_count)) = row else {
+    let Some((id, profile_id, label, single_use, expires_at, revoked_at, use_count, variant_id)) =
+        row
+    else {
         return Err(unavailable(
             StatusCode::NOT_FOUND,
             "Die Adresse ist unbekannt oder unvollständig.",
@@ -351,10 +395,17 @@ async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> 
     if let Some(reason) = reason {
         return Err(unavailable(StatusCode::GONE, reason));
     }
-    match profiles::version_file(state, profile_id, None)
-        .await
-        .map_err(internal)?
-    {
+    let file = match profiles::version_file(state, profile_id, None, variant_id).await {
+        // Platzhalter ohne Person oder ohne vollständige Werte: Die Einzelheiten gehen nur den Admin an.
+        Err(ApiError::Conflict(_)) => {
+            return Err(unavailable(
+                StatusCode::CONFLICT,
+                "Das Profil ist für diesen Link noch nicht vollständig eingerichtet.",
+            ));
+        }
+        other => other.map_err(internal)?,
+    };
+    match file {
         Some(file) if !file.archived => Ok(OpenLink {
             id,
             profile_id,
@@ -393,7 +444,7 @@ async fn landing(State(state): State<AppState>, Path(token): Path<String>) -> Re
     };
     let body = format!(
         r#"<h1>{name}</h1>
-<p class="muted">Version {number} vom {date}</p>
+<p class="muted">{person}Version {number} vom {date}</p>
 <p>Dieses Profil richtet Konten und Einstellungen auf deinem iPhone oder iPad ein.</p>
 <a class="button" href="/p/{token}/profil.mobileconfig">Profil laden</a>
 <ol>
@@ -408,6 +459,10 @@ Ist „Schutz für gestohlene Geräte“ eingeschaltet, verlangt iOS außerhalb 
 Um später zu aktualisieren, lädst du das Profil einfach erneut; es ersetzt das alte.</p></div>
 <p class="muted" style="margin-top:1rem">Der Link gilt {remaining}.{once}</p>"#,
         name = escape(&link.file.profile_name),
+        person = match &link.file.person {
+            Some(person) => format!("Für {} · ", escape(person)),
+            None => String::new(),
+        },
         number = link.file.number,
         date = german_date(link.file.published_at),
         token = escape(&token),
@@ -480,6 +535,8 @@ struct SharedProfile {
     description: String,
     version: i64,
     published_at: i64,
+    /// Falsch, wenn das Profil je Person ausgeliefert wird und diesem Nutzer keine Person zugeordnet ist.
+    loadable: bool,
 }
 
 /// Die Profile, die der angemeldete Nutzer laden darf: veröffentlicht, nicht archiviert, für ihn freigegeben.
@@ -488,8 +545,10 @@ async fn shared(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<SharedProfile>>, ApiError> {
     let everything = user.role == Role::Admin || user.all_profiles;
-    let rows: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT p.id, p.name, p.description, v.number, v.published_at
+    type Row = (i64, String, String, i64, i64, bool, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT p.id, p.name, p.description, v.number, v.published_at, p.variables != '[]',
+                (SELECT g.variant_id FROM profile_grants g WHERE g.profile_id = p.id AND g.user_id = ?2)
          FROM profiles p JOIN profile_versions v ON v.profile_id = p.id
          WHERE p.archived_at IS NULL
            AND v.number = (SELECT MAX(number) FROM profile_versions WHERE profile_id = p.id)
@@ -503,12 +562,15 @@ async fn shared(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, name, description, version, published_at)| SharedProfile {
-                    id,
-                    name,
-                    description,
-                    version,
-                    published_at,
+                |(id, name, description, version, published_at, per_person, variant)| {
+                    SharedProfile {
+                        id,
+                        name,
+                        description,
+                        version,
+                        published_at,
+                        loadable: !per_person || variant.is_some(),
+                    }
                 },
             )
             .collect(),
@@ -524,7 +586,14 @@ async fn shared_download(
     if !may_read(&state, &user, id).await? {
         return Err(ApiError::NotFound);
     }
-    let file = profiles::version_file(&state, id, None)
+    let variant: Option<(Option<i64>,)> = sqlx::query_as(
+        "SELECT variant_id FROM profile_grants WHERE profile_id = ? AND user_id = ?",
+    )
+    .bind(id)
+    .bind(user.id)
+    .fetch_optional(&state.db)
+    .await?;
+    let file = profiles::version_file(&state, id, None, variant.and_then(|(v,)| v))
         .await?
         .filter(|f| !f.archived)
         .ok_or(ApiError::NotFound)?;
@@ -544,13 +613,17 @@ struct Grant {
     granted: bool,
     /// Sieht ohnehin alle Profile.
     all_profiles: bool,
+    /// Person, deren Werte dieser Leser bekommt, wenn das Profil Platzhalter hat.
+    variant_id: Option<i64>,
 }
 
 async fn read_grants(state: &AppState, id: i64) -> Result<Vec<Grant>, ApiError> {
-    let rows: Vec<(i64, String, Option<String>, bool, bool)> = sqlx::query_as(
+    type Row = (i64, String, Option<String>, bool, bool, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT u.id, u.name, u.email,
-                EXISTS (SELECT 1 FROM profile_grants g WHERE g.profile_id = ? AND g.user_id = u.id),
-                u.all_profiles
+                EXISTS (SELECT 1 FROM profile_grants g WHERE g.profile_id = ?1 AND g.user_id = u.id),
+                u.all_profiles,
+                (SELECT g.variant_id FROM profile_grants g WHERE g.profile_id = ?1 AND g.user_id = u.id)
          FROM users u WHERE u.role = 'reader' ORDER BY u.name COLLATE NOCASE, u.id",
     )
     .bind(id)
@@ -558,13 +631,16 @@ async fn read_grants(state: &AppState, id: i64) -> Result<Vec<Grant>, ApiError> 
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(user_id, name, email, granted, all_profiles)| Grant {
-            user_id,
-            name,
-            email,
-            granted,
-            all_profiles,
-        })
+        .map(
+            |(user_id, name, email, granted, all_profiles, variant_id)| Grant {
+                user_id,
+                name,
+                email,
+                granted,
+                all_profiles,
+                variant_id,
+            },
+        )
         .collect())
 }
 
@@ -580,6 +656,9 @@ async fn list_grants(
 #[derive(Debug, Deserialize)]
 struct GrantsInput {
     user_ids: Vec<i64>,
+    /// Je Leser die Person, deren Werte er bekommt (nur bei Profilen mit Platzhaltern).
+    #[serde(default)]
+    variants: HashMap<i64, i64>,
 }
 
 /// Setzt die einzeln freigegebenen Leser dieses Profils auf genau die genannten.
@@ -599,17 +678,23 @@ async fn set_grants(
     for user_id in &input.user_ids {
         // Nur Leser, die es gibt; alles andere wird still übergangen.
         sqlx::query(
-            "INSERT OR IGNORE INTO profile_grants (profile_id, user_id)
-             SELECT ?, id FROM users WHERE id = ? AND role = 'reader'",
+            "INSERT OR IGNORE INTO profile_grants (profile_id, user_id, variant_id)
+             SELECT ?1, id, (SELECT v.id FROM variants v WHERE v.id = ?3 AND v.profile_id = ?1)
+             FROM users WHERE id = ?2 AND role = 'reader'",
         )
         .bind(id)
         .bind(user_id)
+        .bind(input.variants.get(user_id))
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
     let after = read_grants(&state, id).await?;
     for (old, new) in before.iter().zip(&after) {
+        if old.granted == new.granted && new.granted && old.variant_id != new.variant_id {
+            let text = format!("Zuordnung der Person für {} geändert", new.name);
+            audit::record(&state.db, &user.name, Some((id, &name)), &text).await;
+        }
         if old.granted != new.granted {
             let text = match new.granted {
                 true => format!("Für {} freigegeben", new.name),

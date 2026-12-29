@@ -1,7 +1,13 @@
 <script lang="ts">
-	import { api, send, type Grant } from '#lib';
+	import { api, send, type Grant, type Variant } from '#lib';
 
-	let { profileId }: { profileId: number } = $props();
+	interface Props {
+		profileId: number;
+		/** Hat das Profil Platzhalter, braucht jeder Leser eine Person. */
+		perPerson: boolean;
+		variants: Variant[];
+	}
+	let { profileId, perPerson, variants }: Props = $props();
 	const base = $derived(`/profiles/${profileId}/grants`);
 
 	let grants = $state<Grant[]>([]);
@@ -19,11 +25,16 @@
 		load();
 	});
 
-	async function toggle(grant: Grant, granted: boolean) {
+	/** Setzt Freigabe und Person eines Lesers; alle anderen bleiben, wie sie sind. */
+	async function change(grant: Grant, granted: boolean, variantId: number | null = grant.variant_id) {
 		failure = '';
-		const ids = grants.filter((g) => (g.user_id === grant.user_id ? granted : g.granted)).map((g) => g.user_id);
+		const next = grants.map((g) => (g.user_id === grant.user_id ? { ...g, granted, variant_id: variantId } : g));
+		const chosen = next.filter((g) => g.granted);
 		try {
-			grants = await send<Grant[]>('PUT', base, { user_ids: ids });
+			grants = await send<Grant[]>('PUT', base, {
+				user_ids: chosen.map((g) => g.user_id),
+				variants: Object.fromEntries(chosen.filter((g) => g.variant_id !== null).map((g) => [g.user_id, g.variant_id]))
+			});
 		} catch (e) {
 			failure = e instanceof Error ? e.message : 'Speichern fehlgeschlagen.';
 			await load();
@@ -42,12 +53,13 @@
 		<p class="muted">Noch hat sich kein Leser angemeldet. Leser erscheinen hier nach ihrer ersten Anmeldung.</p>
 	{:else}
 		{#each grants as grant (grant.user_id)}
+			<div class="row grant">
 			<label class="check">
 				<input
 					type="checkbox"
 					checked={grant.granted || grant.all_profiles}
 					disabled={grant.all_profiles}
-					onchange={(e) => toggle(grant, e.currentTarget.checked)}
+					onchange={(e) => change(grant, e.currentTarget.checked)}
 				/>
 				<span>
 					{grant.name}
@@ -55,7 +67,34 @@
 					{#if grant.all_profiles}<span class="tag">sieht alle Profile</span>{/if}
 				</span>
 			</label>
+			{#if perPerson && grant.granted}
+				<select
+					aria-label={`Person für ${grant.name}`}
+					value={grant.variant_id ?? ''}
+					onchange={(e) => change(grant, true, e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}
+				>
+					<option value="">Keine Person – kann nicht laden</option>
+					{#each variants as variant (variant.id)}<option value={variant.id}>{variant.name}</option>{/each}
+				</select>
+			{/if}
+			</div>
 		{/each}
+		{#if perPerson}
+			<p class="help">
+				Das Profil hat Platzhalter: Ein Leser bekommt die Werte der Person, die du ihm hier zuordnest. Wer alle
+				Profile sehen darf, braucht dafür trotzdem eine einzelne Freigabe mit Person.
+			</p>
+		{/if}
 		<p class="help">Wer alle Profile sehen darf, stellst du unter <a href="/nutzer">Nutzer</a> ein.</p>
 	{/if}
 </section>
+
+<style>
+	.grant {
+		align-items: center;
+		justify-content: space-between;
+	}
+	.grant select {
+		width: auto;
+	}
+</style>

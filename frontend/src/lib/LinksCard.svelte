@@ -1,12 +1,16 @@
 <script lang="ts">
-	import { api, ApiError, formatTime, send, type CreatedLink, type DownloadLink, type LinkStatus } from '#lib';
+	import { api, ApiError, formatTime, send, type CreatedLink, type DownloadLink, type LinkStatus, type Variant } from '#lib';
 
 	interface Props {
 		profileId: number;
 		/** Ohne veröffentlichte Version gibt es nichts auszuliefern. */
 		published: boolean;
+		/** Hat das Profil Platzhalter, gehört jeder Link zu einer Person. */
+		perPerson: boolean;
+		variants: Variant[];
 	}
-	let { profileId, published }: Props = $props();
+	let { profileId, published, perPerson, variants }: Props = $props();
+	let variantId = $state<number | ''>('');
 	const base = $derived(`/profiles/${profileId}/links`);
 
 	let links = $state<DownloadLink[]>([]);
@@ -53,7 +57,12 @@
 		errors = {};
 		copied = false;
 		try {
-			created = await send<CreatedLink>('POST', base, { label, hours, single_use: singleUse });
+			created = await send<CreatedLink>('POST', base, {
+				label,
+				hours,
+				single_use: singleUse,
+				variant_id: perPerson && variantId !== '' ? variantId : null
+			});
 			label = '';
 			await load();
 		} catch (e) {
@@ -92,8 +101,21 @@
 
 	{#if !published}
 		<p class="muted">Veröffentliche zuerst eine Version.</p>
+	{:else if perPerson && variants.length === 0}
+		<p class="muted">Das Profil hat Platzhalter. Lege oben unter „Personen“ zuerst eine Person an.</p>
 	{:else}
 		<form class="row create" onsubmit={create}>
+			{#if perPerson}
+				<label>
+					<span class="label">Person</span>
+					<select bind:value={variantId} aria-invalid={errors.variant_id ? 'true' : undefined}>
+						<option value="">Bitte wählen</option>
+						{#each variants as variant (variant.id)}
+							<option value={variant.id} disabled={!variant.complete}>{variant.name}{variant.complete ? '' : ' (Werte fehlen)'}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
 			<label class="grow">
 				<span class="label">Für wen oder welches Gerät</span>
 				<input type="text" bind:value={label} maxlength="100" placeholder="zum Beispiel: Erikas iPhone" aria-invalid={errors.label ? 'true' : undefined} />
@@ -108,9 +130,10 @@
 				<input type="checkbox" bind:checked={singleUse} />
 				<span>nur ein Abruf</span>
 			</label>
-			<button type="submit" class="primary" disabled={busy || !label.trim()}>Link anlegen</button>
+			<button type="submit" class="primary" disabled={busy || !label.trim() || (perPerson && variantId === '')}>Link anlegen</button>
 		</form>
 		{#if errors.label}<p class="field-error" role="alert">{errors.label}</p>{/if}
+		{#if errors.variant_id}<p class="field-error" role="alert">{errors.variant_id}</p>{/if}
 	{/if}
 	{#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
@@ -141,7 +164,7 @@
 				<tbody>
 					{#each links as link (link.id)}
 						<tr>
-							<td>{link.label}{#if link.single_use} <span class="tag">einmalig</span>{/if}</td>
+							<td>{link.label}{#if link.person} <span class="muted">({link.person})</span>{/if}{#if link.single_use} <span class="tag">einmalig</span>{/if}</td>
 							<td><span class={['tag', { ok: link.status === 'active' }]}>{statusText[link.status]}</span></td>
 							<td>{formatTime(link.expires_at)}</td>
 							<td>{link.use_count}</td>

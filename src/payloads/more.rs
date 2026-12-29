@@ -594,5 +594,33 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .plist("AirPrint.0.ForceTLS"),
             ],
         },
+        Kind {
+            id: "raw",
+            label: "Eigener Payload (XML)",
+            category: "Sonstiges",
+            notice: Some(
+                "Für Arten ohne eigenes Formular. Mopo prüft nur, ob das XML lesbar ist, nicht ob das Gerät es annimmt. \
+                 PayloadIdentifier und PayloadUUID setzt Mopo selbst, damit eine neue Version die alte ersetzt.",
+            ),
+            summary: "name",
+            payload_type: "",
+            fixed: vec![],
+            fields: vec![
+                Field::text("name", "Bezeichnung")
+                    .required()
+                    .help("Nur für die Liste der Inhalte."),
+                Field::new(
+                    "xml",
+                    "Inhalt",
+                    Input::Secret {
+                        min: 20,
+                        max: 200_000,
+                    },
+                )
+                .required()
+                .multiline()
+                .help("Ein einzelnes <dict>…</dict> mit PayloadType und den Schlüsseln der Art. Kann Passwörter enthalten und wird deshalb verschlüsselt gespeichert; zum Ändern neu einfügen."),
+            ],
+        },
     ]
 }

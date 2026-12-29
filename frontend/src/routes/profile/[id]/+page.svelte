@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { goto, invalidateAll } from '$app/navigation';
-	import { formatTime, profileStatus, send, api, type PayloadBody, type Profile } from '#lib';
+	import { formatTime, profileStatus, send, api, type Diff, type PayloadBody, type Profile } from '#lib';
 	import PayloadForm from '#lib/PayloadForm.svelte';
 	import LinksCard from '#lib/LinksCard.svelte';
 	import GrantsCard from '#lib/GrantsCard.svelte';
+	import VariantsCard from '#lib/VariantsCard.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -49,6 +50,8 @@
 			editing = null;
 			adding = '';
 			preview = null;
+			diff = null;
+			person = '';
 		});
 	});
 	const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -93,6 +96,22 @@
 		act(async () => {
 			preview = { title, xml: (await api<{ xml: string }>(path)).xml };
 		});
+
+	// Vergleich zweier Stände; ohne `to` der Entwurf gegen die neueste Version.
+	let diff = $state<(Diff & { title: string }) | null>(null);
+	const showDiff = (to?: number) =>
+		act(async () => {
+			const result = await api<Diff>(`${base}/diff${to === undefined ? '' : `?to=${to}`}`);
+			const newer = to === undefined ? 'Entwurf' : `Version ${to}`;
+			diff = { ...result, title: result.from === null ? `${newer}: alles neu` : `${newer} gegenüber Version ${result.from}` };
+			preview = null;
+		});
+	const changeWord = { added: 'neu', removed: 'entfernt', changed: 'geändert' } as const;
+
+	// Laden je Person, wenn das Profil Platzhalter hat.
+	let person = $state<number | ''>('');
+	const perPerson = $derived((profile?.variables.length ?? 0) > 0);
+	const downloadQuery = $derived(perPerson && person !== '' ? `?variant=${person}` : '');
 
 	// Profil als Ganzes
 	const duplicate = () =>
@@ -144,6 +163,9 @@
 			<button onclick={() => showPreview('Vorschau des Entwurfs', `${base}/preview`)} disabled={profile.payload_count === 0}>
 				Vorschau
 			</button>
+			{#if profile.latest_version !== null && profile.draft_dirty}
+				<button onclick={() => showDiff()}>Was ist anders?</button>
+			{/if}
 		</div>
 	</section>
 
@@ -170,7 +192,7 @@
 					</div>
 					{#if editing === payload.id && kind}
 						<div class="editor">
-							<PayloadForm {kind} {payload} siblings={profile.payloads} onsave={(body) => savePayload(body, payload.id)} oncancel={() => (editing = null)} />
+							<PayloadForm {kind} {payload} siblings={profile.payloads} variables={profile.variables} onsave={(body) => savePayload(body, payload.id)} oncancel={() => (editing = null)} />
 						</div>
 					{/if}
 				</li>
@@ -183,7 +205,7 @@
 				<div class="editor">
 					<h3 class="plain">{kind.label} hinzufügen</h3>
 					{#key adding}
-						<PayloadForm {kind} siblings={profile.payloads} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
+						<PayloadForm {kind} siblings={profile.payloads} variables={profile.variables} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
 					{/key}
 				</div>
 			{/if}
@@ -202,6 +224,8 @@
 		{/if}
 	</section>
 
+	<VariantsCard {profile} onchange={invalidateAll} />
+
 	<section class="card">
 		<h2>Versionen</h2>
 		{#if profile.versions.length === 0}
@@ -211,6 +235,17 @@
 				Die geladene Datei enthält die Passwörter im Klartext. Auf dem iPhone in Safari öffnen, dann in den
 				Einstellungen installieren.
 			</p>
+			{#if perPerson}
+				<label class="row person">
+					<span>Laden für</span>
+					<select bind:value={person}>
+						<option value="">Person wählen</option>
+						{#each profile.variants as variant (variant.id)}
+							<option value={variant.id} disabled={!variant.complete}>{variant.name}{variant.complete ? '' : ' (Werte fehlen)'}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
 			<div class="table-wrap">
 				<table>
 					<thead>
@@ -224,10 +259,15 @@
 								<td>{version.published_by ?? '–'}</td>
 								<td>{version.note || '–'}</td>
 								<td class="row">
-									<a class="btn" href={`/api${base}/versions/${version.number}/download`} download>Laden</a>
+									{#if perPerson && person === ''}
+										<button disabled title="Erst oben eine Person wählen">Laden</button>
+									{:else}
+										<a class="btn" href={`/api${base}/versions/${version.number}/download${downloadQuery}`} download>Laden</a>
+									{/if}
 									<button onclick={() => showPreview(`Vorschau von Version ${version.number}`, `${base}/versions/${version.number}/preview`)}>
 										Vorschau
 									</button>
+									<button onclick={() => showDiff(version.number)}>Änderungen</button>
 								</td>
 							</tr>
 						{/each}
@@ -236,6 +276,34 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if diff}
+		<section class="card">
+			<div class="row between">
+				<h2>{diff.title}</h2>
+				<button onclick={() => (diff = null)}>Schließen</button>
+			</div>
+			{#if diff.changes.length === 0}
+				<p class="muted">Kein Unterschied.</p>
+			{/if}
+			{#each diff.changes as change (change.title + change.change)}
+				<h3 class="plain">{change.title} <span class={['tag', { ok: change.change === 'added', warn: change.change === 'removed' }]}>{changeWord[change.change]}</span></h3>
+				{#if change.lines.length}
+					<div class="table-wrap">
+						<table class="diff">
+							<thead><tr><th>Angabe</th><th>Vorher</th><th>Jetzt</th></tr></thead>
+							<tbody>
+								{#each change.lines as line (line.label)}
+									<tr><td>{line.label}</td><td>{line.before ?? '–'}</td><td>{line.after ?? '–'}</td></tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+				{/if}
+			{/each}
+			<p class="help">Passwörter und andere geheime Inhalte erscheinen hier nie, nur dass sie sich geändert haben.</p>
+		</section>
+	{/if}
 
 	{#if preview}
 		<section class="card preview">
@@ -248,8 +316,8 @@
 		</section>
 	{/if}
 
-	<LinksCard profileId={profile.id} published={profile.latest_version !== null} />
-	<GrantsCard profileId={profile.id} />
+	<LinksCard profileId={profile.id} published={profile.latest_version !== null} {perPerson} variants={profile.variants} />
+	<GrantsCard profileId={profile.id} {perPerson} variants={profile.variants} />
 
 	<section class="card">
 		<h2>Allgemein</h2>
@@ -322,6 +390,17 @@
 	.note {
 		flex: 1;
 		min-width: 12rem;
+	}
+	.person {
+		align-items: center;
+		margin-bottom: 0.75rem;
+	}
+	.person select {
+		width: auto;
+	}
+	.diff td {
+		vertical-align: top;
+		overflow-wrap: anywhere;
 	}
 	.between {
 		justify-content: space-between;

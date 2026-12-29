@@ -270,7 +270,7 @@ async fn leser_sehen_nur_freigegebenes() {
         .await;
     assert_eq!(
         grants,
-        json!([{ "user_id": reader_id, "name": "leser", "email": null, "granted": true, "all_profiles": false }])
+        json!([{ "user_id": reader_id, "name": "leser", "email": null, "granted": true, "all_profiles": false, "variant_id": null }])
     );
     assert_eq!(names().await, ["Profil A"]);
     let (status, file) = as_reader(&format!("/api/shared/{a}/download")).await;

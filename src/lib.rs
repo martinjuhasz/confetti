@@ -7,12 +7,15 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod delivery;
+pub mod diff;
 pub mod error;
+pub mod import;
 pub mod payloads;
 pub mod profiles;
 pub mod render;
 pub mod session;
 pub mod users;
+pub mod variants;
 
 use std::sync::Arc;
 
@@ -60,6 +63,9 @@ pub fn app(state: AppState) -> Router {
         .route("/users", get(list_users))
         .merge(profiles::routes())
         .merge(delivery::api_routes())
+        .merge(variants::routes())
+        .merge(diff::routes())
+        .merge(import::routes())
         .fallback(|| async { ApiError::NotFound });
 
     Router::new()
