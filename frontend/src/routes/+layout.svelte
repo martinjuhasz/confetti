@@ -2,16 +2,17 @@
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { page } from '$app/state';
+	import { t } from '#lib/i18n.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
 	const loginErrors: Record<string, string> = {
-		anmeldung: 'Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte versuche es erneut.',
-		zugang: 'Dein Konto hat keinen Zugang zu Mopo. Zugang haben nur Mitglieder der Admin-Gruppe.',
-		anbieter: 'Der Anmeldedienst ist gerade nicht erreichbar.'
+		login: t('Sign-in was rejected or has expired. Please try again.'),
+		access: t('Your account has no access to Mopo. Only members of the admin group have access.'),
+		provider: t('The sign-in service is currently unreachable.')
 	};
-	const loginError = $derived(loginErrors[page.url.searchParams.get('fehler') ?? '']);
+	const loginError = $derived(loginErrors[page.url.searchParams.get('error') ?? '']);
 	const loginHref = $derived(
 		`/auth/login?return_to=${encodeURIComponent(page.url.pathname === '/' ? '/' : page.url.pathname)}`
 	);
@@ -23,13 +24,13 @@
 		location.href = '/';
 	}
 
-	// Ein einzelnes Profil gehört zum Menüpunkt „Profile“.
+	// A single profile belongs to the “Profiles” menu item.
 	const isCurrent = (href: string) =>
 		href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/profile/') : page.url.pathname === href;
 
 	const nav = [
-		{ href: '/', label: 'Profile' },
-		{ href: '/protokoll', label: 'Protokoll' }
+		{ href: '/', label: t('Profiles') },
+		{ href: '/audit', label: t('Audit log') }
 	];
 </script>
 
@@ -41,14 +42,14 @@
 {#if data.user}
 	<header>
 		<a class="brand" href="/"><img src={favicon} alt="" width="24" height="24" />Mopo</a>
-		<nav aria-label="Hauptnavigation">
+		<nav aria-label={t('Main navigation')}>
 			{#each nav as item (item.href)}
 				<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
 			{/each}
 		</nav>
 		<div class="who">
 			<span class="name">{data.user.name}</span>
-			<button type="button" onclick={logout} disabled={loggingOut}>Abmelden</button>
+			<button type="button" onclick={logout} disabled={loggingOut}>{t('Sign out')}</button>
 		</div>
 	</header>
 	<main>{@render children()}</main>
@@ -56,12 +57,12 @@
 	<main class="login">
 		<img src={favicon} alt="" width="56" height="56" />
 		<h1>Mopo</h1>
-		<p>Konfigurationsprofile für iPhone und iPad</p>
+		<p>{t('Configuration profiles for iPhone and iPad')}</p>
 		{#if data.unreachable}
-			<p class="error" role="alert">Der Dienst antwortet nicht. Bitte lade die Seite später neu.</p>
+			<p class="error" role="alert">{t('The service is not responding. Please reload the page later.')}</p>
 		{:else}
 			{#if loginError}<p class="error" role="alert">{loginError}</p>{/if}
-			<a class="button" href={loginHref} data-sveltekit-reload>Anmelden</a>
+			<a class="button" href={loginHref} data-sveltekit-reload>{t('Sign in')}</a>
 		{/if}
 	</main>
 {/if}

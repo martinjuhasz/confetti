@@ -1,7 +1,7 @@
-//! Weg A, die manuelle Auslieferung: Download-Links mit Anleitungsseite.
+//! Path A, manual delivery: download links with an install page.
 //!
-//! Ein Link liefert immer die neueste veröffentlichte Version. Wer den Link hat, bekommt die Passwörter
-//! im Klartext; deshalb laufen Links ab, lassen sich widerrufen und stehen nur als Hash in der Datenbank.
+//! A link always delivers the latest published version. Whoever has the link gets the passwords in
+//! plain text; that is why links expire, can be revoked and are stored only as a hash.
 
 use axum::{
     Json, Router,
@@ -17,9 +17,9 @@ use crate::{
     AppState, audit,
     db::now,
     error::ApiError,
+    i18n::{self, t, tf},
     payloads::FieldError,
     profiles::{self, VersionFile},
-    render::german_date,
     session::{self, CurrentUser},
     variants,
 };
@@ -31,11 +31,11 @@ pub fn api_routes() -> Router<AppState> {
         .route("/audit", get(audit::list))
 }
 
-/// Seiten für Geräte ohne Anmeldung.
+/// Pages for devices, without sign-in.
 pub fn public_routes() -> Router<AppState> {
     Router::new()
         .route("/p/{token}", get(landing))
-        .route("/p/{token}/profil.mobileconfig", get(link_download))
+        .route("/p/{token}/profile.mobileconfig", get(link_download))
 }
 
 async fn profile_name(state: &AppState, id: i64) -> Result<String, ApiError> {
@@ -48,7 +48,7 @@ async fn profile_name(state: &AppState, id: i64) -> Result<String, ApiError> {
 
 // ---------------------------------------------------------------- Links
 
-/// Wählbare Laufzeiten in Stunden. Kurz als Voreinstellung, weil der Link die Passwörter freigibt.
+/// Lifetimes on offer, in hours. Short by default because the link gives away the passwords.
 const LIFETIMES: [i64; 4] = [1, 24, 24 * 7, 24 * 30];
 
 #[derive(Debug, Serialize)]
@@ -61,9 +61,9 @@ pub struct Link {
     pub use_count: i64,
     pub last_used_at: Option<i64>,
     pub last_version: Option<i64>,
-    /// Name der Variante, deren Werte der Link ausliefert.
+    /// Name of the variant whose values the link delivers.
     pub variant: Option<String>,
-    /// `active`, `expired`, `revoked` oder `used`.
+    /// `active`, `expired`, `revoked` or `used`.
     pub status: &'static str,
 }
 
@@ -149,12 +149,12 @@ struct LinkInput {
     hours: i64,
     #[serde(default)]
     single_use: bool,
-    /// Variante, deren Werte der Link ausliefert; nötig, wenn das Profil Platzhalter hat.
+    /// Variant whose values the link delivers; required when the profile has placeholders.
     #[serde(default)]
     variant_id: Option<i64>,
 }
 
-/// Legt einen Link an. Adresse und QR-Code gibt es nur in dieser Antwort; gespeichert wird der Hash.
+/// Creates a link. Its address and QR code appear only in this response; only the hash is stored.
 async fn create_link(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -167,15 +167,16 @@ async fn create_link(
     if label.is_empty() || label.chars().count() > 100 {
         errors.push(FieldError {
             field: "label".into(),
-            message:
-                "Bitte angeben, für wen oder welches Gerät der Link ist (höchstens 100 Zeichen)."
-                    .into(),
+            message: t(
+                "Please state who or which device the link is for (at most 100 characters).",
+            )
+            .into(),
         });
     }
     if !LIFETIMES.contains(&input.hours) {
         errors.push(FieldError {
             field: "hours".into(),
-            message: "Unbekannte Laufzeit.".into(),
+            message: t("Unknown lifetime.").into(),
         });
     }
     if !errors.is_empty() {
@@ -188,7 +189,7 @@ async fn create_link(
             .await?;
     if published.is_none() {
         return Err(ApiError::Conflict(
-            "Das Profil hat noch keine veröffentlichte Version.".into(),
+            t("The profile has no published version yet.").to_owned(),
         ));
     }
     let has_variables = {
@@ -200,18 +201,18 @@ async fn create_link(
         (true, None) => {
             return Err(ApiError::Invalid(vec![FieldError {
                 field: "variant_id".into(),
-                message: "Bitte die Variante wählen, die der Link ausliefert.".into(),
+                message: t("Please choose the variant the link delivers.").into(),
             }]));
         }
         (true, Some(variant)) => {
-            // Prüft zugleich, dass die Variante zu diesem Profil gehört und alle Werte hat.
+            // Also checks that the variant belongs to this profile and has all its values.
             variants::values(&state, id, variant).await?;
             Some(variant)
         }
     };
 
     let token = session::random_token();
-    let t = now();
+    let at = now();
     let (link_id,): (i64,) = sqlx::query_as(
         "INSERT INTO download_links (profile_id, token_hash, label, single_use, created_by, created_at, expires_at, variant_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
@@ -221,8 +222,8 @@ async fn create_link(
     .bind(&label)
     .bind(input.single_use)
     .bind(user.id)
-    .bind(t)
-    .bind(t + input.hours * 3600)
+    .bind(at)
+    .bind(at + input.hours * 3600)
     .bind(variant_id)
     .fetch_one(&state.db)
     .await?;
@@ -235,15 +236,20 @@ async fn create_link(
 
     let url = format!("{}/p/{token}", state.config.public_origin());
     let qr = qrcode::QrCode::new(url.as_bytes())
-        .map_err(|e| anyhow::anyhow!("QR-Code erzeugen: {e}"))?
+        .map_err(|e| anyhow::anyhow!("creating the QR code: {e}"))?
         .render::<qrcode::render::svg::Color>()
         .min_dimensions(220, 220)
         .build();
-    let text = format!(
-        "Link „{label}“ angelegt, gültig bis {}{}",
-        german_date(t + input.hours * 3600),
-        if input.single_use { ", einmalig" } else { "" }
-    );
+    let until = i18n::date(at + input.hours * 3600);
+    let args: [(&str, &(dyn std::fmt::Display + Sync)); 2] = [("label", &label), ("date", &until)];
+    let text = if input.single_use {
+        tf(
+            "Link “{label}” created, valid until {date}, single use",
+            &args,
+        )
+    } else {
+        tf("Link “{label}” created, valid until {date}", &args)
+    };
     audit::record(&state.db, &user.name, Some((id, &name)), &text).await;
     Ok((
         StatusCode::CREATED,
@@ -271,13 +277,13 @@ async fn revoke_link(
         &state.db,
         &user.name,
         Some((id, &name)),
-        &format!("Link „{label}“ widerrufen"),
+        &tf("Link “{label}” revoked", &[("label", &label)]),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---------------------------------------------------------------- Seiten für das Gerät
+// ---------------------------------------------------------------- Pages for the device
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -286,11 +292,11 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Eigenständige HTML-Seite ohne Skripte, damit sie in jedem Browser und jeder Link-Vorschau gleich aussieht.
+/// Self-contained HTML page without scripts, so that it looks the same in every browser and link preview.
 fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let html = format!(
         r#"<!doctype html>
-<html lang="de">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -315,6 +321,7 @@ li {{ margin-bottom: .6rem; }}
 </body>
 </html>
 "#,
+        lang = i18n::lang().code(),
         title = escape(title),
     );
     let mut response = (status, html).into_response();
@@ -341,10 +348,12 @@ li {{ margin-bottom: .6rem; }}
 fn unavailable(status: StatusCode, reason: &str) -> Response {
     page(
         status,
-        "Link nicht verfügbar",
+        t("Link not available"),
         &format!(
-            "<h1>Dieser Link funktioniert nicht</h1>\n<p>{}</p>\n<p class=\"muted\">Bitte lass dir einen neuen Link geben.</p>",
-            escape(reason)
+            "<h1>{}</h1>\n<p>{}</p>\n<p class=\"muted\">{}</p>",
+            t("This link does not work"),
+            escape(reason),
+            t("Please ask for a new link.")
         ),
     )
 }
@@ -360,7 +369,7 @@ struct OpenLink {
     file: VersionFile,
 }
 
-/// Sucht den Link zum Token und die Datei dazu. Im Fehlerfall die fertige Fehlerseite.
+/// Looks up the link for the token and its file. On failure, the finished error page.
 async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> {
     let internal = |e: ApiError| e.into_response();
     let row: Option<OpenLinkRow> = sqlx::query_as(
@@ -376,24 +385,26 @@ async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> 
     else {
         return Err(unavailable(
             StatusCode::NOT_FOUND,
-            "Die Adresse ist unbekannt oder unvollständig.",
+            t("The address is unknown or incomplete."),
         ));
     };
     let reason = match link_status(single_use, expires_at, revoked_at, use_count) {
-        "revoked" => Some("Er wurde zurückgezogen."),
-        "used" => Some("Er war nur für einen einzigen Abruf gedacht und wurde schon benutzt."),
-        "expired" => Some("Er ist abgelaufen."),
+        "revoked" => Some(t("It has been revoked.")),
+        "used" => Some(t(
+            "It was meant for a single download and has already been used.",
+        )),
+        "expired" => Some(t("It has expired.")),
         _ => None,
     };
     if let Some(reason) = reason {
         return Err(unavailable(StatusCode::GONE, reason));
     }
     let file = match profiles::version_file(state, profile_id, None, variant_id).await {
-        // Platzhalter ohne Variante oder ohne vollständige Werte: Die Einzelheiten gehen nur den Admin an.
+        // Placeholders without a variant or without all values: the details are only the admin's business.
         Err(ApiError::Conflict(_)) => {
             return Err(unavailable(
                 StatusCode::CONFLICT,
-                "Das Profil ist für diesen Link noch nicht vollständig eingerichtet.",
+                t("The profile is not completely set up for this link yet."),
             ));
         }
         other => other.map_err(internal)?,
@@ -409,95 +420,120 @@ async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> 
         }),
         _ => Err(unavailable(
             StatusCode::GONE,
-            "Das Profil wird nicht mehr angeboten.",
+            t("The profile is no longer offered."),
         )),
     }
 }
 
+/// The sentence saying how much longer the link is valid.
 fn remaining(expires_at: i64) -> String {
     let seconds = (expires_at - now()).max(0);
     match seconds {
-        s if s < 2 * 3600 => format!("noch etwa {} Minuten", (s / 60).max(1)),
-        s if s < 48 * 3600 => format!("noch etwa {} Stunden", s / 3600),
-        s => format!("noch etwa {} Tage", s / 86_400),
+        s if s < 2 * 3600 => tf(
+            "The link is valid for about {n} more minutes.",
+            &[("n", &(s / 60).max(1))],
+        ),
+        s if s < 48 * 3600 => tf(
+            "The link is valid for about {n} more hours.",
+            &[("n", &(s / 3600))],
+        ),
+        s => tf(
+            "The link is valid for about {n} more days.",
+            &[("n", &(s / 86_400))],
+        ),
     }
 }
 
-/// Die Anleitungsseite hinter dem Link. Sie verbraucht einen einmaligen Link nicht,
-/// damit eine Link-Vorschau im Messenger ihn nicht entwertet.
+/// The install page behind the link. It does not use up a single-use link,
+/// so that a link preview in a messenger does not invalidate it.
 async fn landing(State(state): State<AppState>, Path(token): Path<String>) -> Response {
     let link = match open_link(&state, &token).await {
         Ok(link) => link,
         Err(response) => return response,
     };
     let once = if link.single_use {
-        " Er lässt sich nur ein einziges Mal benutzen."
+        format!(" {}", t("It can be used only once."))
     } else {
-        ""
+        String::new()
     };
+    let date = i18n::date(link.file.published_at);
     let body = format!(
         r#"<h1>{name}</h1>
-<p class="muted">{variant}Version {number} vom {date}</p>
-<p>Dieses Profil richtet Konten und Einstellungen auf deinem iPhone oder iPad ein.</p>
-<a class="button" href="/p/{token}/profil.mobileconfig">Profil laden</a>
+<p class="muted">{variant}{version}</p>
+<p>{intro}</p>
+<a class="button" href="/p/{token}/profile.mobileconfig">{button}</a>
 <ol>
-<li>Öffne diese Seite in <strong>Safari</strong>. Andere Browser können Profile nicht installieren.</li>
-<li>Tippe auf „Profil laden“ und dann auf „Zulassen“.</li>
-<li>Öffne die <strong>Einstellungen</strong>. Ganz oben steht „Profil geladen“. Falls nicht: Allgemein, dann „VPN und Geräteverwaltung“.</li>
-<li>Tippe auf „Installieren“, gib deinen Gerätecode ein und bestätige.</li>
+<li>{step1}</li>
+<li>{step2}</li>
+<li>{step3}</li>
+<li>{step4}</li>
 </ol>
-<div class="note"><h2>Gut zu wissen</h2>
-<p>iOS zeigt das Profil als „Nicht signiert“ an; das ist hier zu erwarten.
-Ist „Schutz für gestohlene Geräte“ eingeschaltet, verlangt iOS außerhalb vertrauter Orte eine Stunde Wartezeit.
-Um später zu aktualisieren, lädst du das Profil einfach erneut; es ersetzt das alte.</p></div>
-<p class="muted" style="margin-top:1rem">Der Link gilt {remaining}.{once}</p>"#,
+<div class="note"><h2>{note_title}</h2>
+<p>{note1}
+{note2}
+{note3}</p></div>
+<p class="muted" style="margin-top:1rem">{remaining}{once}</p>"#,
         name = escape(&link.file.profile_name),
         variant = match &link.file.variant_name {
             Some(variant) => format!("{} · ", escape(variant)),
             None => String::new(),
         },
-        number = link.file.number,
-        date = german_date(link.file.published_at),
+        version = tf(
+            "Version {number} of {date}",
+            &[("number", &link.file.number), ("date", &date)],
+        ),
+        intro = t("This profile sets up accounts and settings on your iPhone or iPad."),
         token = escape(&token),
+        button = t("Download profile"),
+        step1 =
+            t("Open this page in <strong>Safari</strong>. Other browsers cannot install profiles."),
+        step2 = t("Tap “Download profile” and then “Allow”."),
+        step3 = t(
+            "Open <strong>Settings</strong>. “Profile Downloaded” appears at the very top. If not: General, then “VPN &amp; Device Management”."
+        ),
+        step4 = t("Tap “Install”, enter your device passcode and confirm."),
+        note_title = t("Good to know"),
+        note1 = t("iOS shows the profile as “Not Signed”; that is expected here."),
+        note2 = t(
+            "If “Stolen Device Protection” is turned on, iOS requires a one-hour wait outside familiar locations."
+        ),
+        note3 = t("To update later, simply download the profile again; it replaces the old one."),
         remaining = remaining(link.expires_at),
     );
     page(StatusCode::OK, &link.file.profile_name, &body)
 }
 
-/// Liefert die Datei und zählt den Abruf. Bei einem einmaligen Link gewinnt genau ein Abruf.
+/// Delivers the file and counts the download. For a single-use link exactly one download wins.
 async fn link_download(State(state): State<AppState>, Path(token): Path<String>) -> Response {
     let link = match open_link(&state, &token).await {
         Ok(link) => link,
         Err(response) => return response,
     };
-    let t = now();
+    let at = now();
     let counted = sqlx::query(
         "UPDATE download_links SET use_count = use_count + 1, last_used_at = ?, last_version = ?
          WHERE id = ? AND revoked_at IS NULL AND expires_at > ? AND (single_use = 0 OR use_count = 0)",
     )
-    .bind(t)
+    .bind(at)
     .bind(link.file.number)
     .bind(link.id)
-    .bind(t)
+    .bind(at)
     .execute(&state.db)
     .await;
     match counted {
         Err(e) => return ApiError::from(e).into_response(),
         Ok(done) if done.rows_affected() == 0 => {
-            return unavailable(
-                StatusCode::GONE,
-                "Er wurde gerade eben schon benutzt oder ist abgelaufen.",
-            );
+            return unavailable(StatusCode::GONE, t("It has just been used or has expired."));
         }
         Ok(_) => {}
     }
-    let text = format!(
-        "Version {} über Link „{}“ geladen",
-        link.file.number, link.label
+    let text = tf(
+        "Version {number} downloaded via link “{label}”",
+        &[("number", &link.file.number), ("label", &link.label)],
     );
     audit::record(
         &state.db,
-        "Gerät (Link)",
+        t("Device (link)"),
         Some((link.profile_id, &link.file.profile_name)),
         &text,
     )

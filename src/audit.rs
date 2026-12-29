@@ -1,6 +1,6 @@
-//! Protokoll: wer hat wann was geändert, veröffentlicht, freigegeben oder geladen.
+//! Audit log: who changed, published or downloaded what, and when.
 //!
-//! Die Texte enthalten nie Passwörter und nie das Token eines Links.
+//! The texts never contain passwords and never the token of a link.
 
 use axum::{
     Json,
@@ -11,8 +11,8 @@ use sqlx::SqlitePool;
 
 use crate::{AppState, db::now, error::ApiError, session::CurrentUser};
 
-/// Schreibt einen Eintrag. `profile` ist ID und Name des betroffenen Profils; der Name bleibt lesbar,
-/// auch wenn das Profil später gelöscht wird.
+/// Writes an entry. `profile` is the ID and name of the profile concerned; the name stays readable
+/// even when the profile is deleted later. `text` is user-facing: build it with `i18n::t`/`tf`.
 pub async fn record(pool: &SqlitePool, actor: &str, profile: Option<(i64, &str)>, text: &str) {
     let result = sqlx::query(
         "INSERT INTO audit_log (at, actor, profile_id, profile_name, text) VALUES (?, ?, ?, ?, ?)",
@@ -24,9 +24,9 @@ pub async fn record(pool: &SqlitePool, actor: &str, profile: Option<(i64, &str)>
     .bind(text)
     .execute(pool)
     .await;
-    // Ein Fehler beim Protokollieren soll die eigentliche Aktion nicht rückgängig machen, aber auffallen.
+    // A failure to write the entry must not undo the action itself, but it must be noticed.
     if let Err(e) = result {
-        tracing::error!(error = ?e, "Protokolleintrag fehlgeschlagen");
+        tracing::error!(error = ?e, "could not write audit entry");
     }
 }
 

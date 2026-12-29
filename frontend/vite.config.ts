@@ -10,7 +10,7 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			// Reine Browser-Anwendung: Der Rust-Dienst liefert index.html für jede Seite aus.
+			// Pure browser application: the Rust service serves index.html for every page.
 			adapter: adapter({ fallback: 'index.html' }),
 			csp: {
 				mode: 'hash',
@@ -26,7 +26,7 @@ export default defineConfig({
 		})
 	],
 	server: {
-		// Für "pnpm dev": Schnittstelle und Anmeldung kommen vom lokal laufenden Rust-Dienst.
+		// For "pnpm dev": the API and the sign-in come from the locally running Rust service.
 		proxy: {
 			'/api': 'http://localhost:8080',
 			'/auth': 'http://localhost:8080'

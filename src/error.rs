@@ -1,4 +1,4 @@
-//! Fehler der JSON-Schnittstelle.
+//! Errors of the JSON API.
 
 use axum::{
     Json,
@@ -7,23 +7,24 @@ use axum::{
 };
 use serde_json::json;
 
-use crate::payloads::FieldError;
+use crate::{i18n::t, payloads::FieldError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
-    #[error("nicht angemeldet")]
+    #[error("Not signed in.")]
     Unauthorized,
-    #[error("keine Berechtigung")]
+    #[error("Not allowed.")]
     Forbidden,
-    #[error("nicht gefunden")]
+    #[error("Not found.")]
     NotFound,
     #[error("{0}")]
     BadRequest(String),
-    /// Die Anfrage ist verständlich, passt aber nicht zum Zustand (zum Beispiel nichts zu veröffentlichen).
+    /// The request is understood but does not fit the current state (nothing to publish, for example).
+    /// The text is already in the language of the instance.
     #[error("{0}")]
     Conflict(String),
-    /// Eingaben mit Fehlern je Feld.
-    #[error("Bitte die markierten Felder prüfen.")]
+    /// Input with errors per field.
+    #[error("Please check the marked fields.")]
     Invalid(Vec<FieldError>),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
@@ -45,14 +46,18 @@ impl IntoResponse for ApiError {
             Self::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             Self::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             Self::Internal(e) => {
-                // Einzelheiten nur ins Log, nie an den Browser.
-                tracing::error!(error = ?e, "interner Fehler");
+                // Details go to the log only, never to the browser.
+                tracing::error!(error = ?e, "internal error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal")
             }
         };
         let message = match &self {
-            Self::Internal(_) => "interner Fehler".to_owned(),
-            other => other.to_string(),
+            Self::Internal(_) => t("Internal error.").to_owned(),
+            Self::Unauthorized => t("Not signed in.").to_owned(),
+            Self::Forbidden => t("Not allowed.").to_owned(),
+            Self::NotFound => t("Not found.").to_owned(),
+            Self::Invalid(_) => t("Please check the marked fields.").to_owned(),
+            Self::BadRequest(text) | Self::Conflict(text) => text.clone(),
         };
         let mut body = json!({ "error": code, "message": message });
         if let Self::Invalid(fields) = &self {

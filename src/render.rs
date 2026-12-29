@@ -1,4 +1,4 @@
-//! Erzeugt aus einem Profilstand die `.mobileconfig` (XML-Plist).
+//! Renders the `.mobileconfig` (XML plist) from the state of a profile.
 
 use std::collections::HashMap;
 
@@ -8,9 +8,12 @@ use plist::{Dictionary, Value as Plist};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::payloads::{self, Encode, Input};
+use crate::{
+    i18n::{self, t, tf},
+    payloads::{self, Encode, Input},
+};
 
-/// Ein Profilstand ohne Geheimnisse. So wird er auch je Version gespeichert.
+/// The state of a profile without its secrets. This is also what is stored for each version.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Snapshot {
     pub name: String,
@@ -18,10 +21,10 @@ pub struct Snapshot {
     pub organization: String,
     pub identifier: String,
     pub uuid: String,
-    /// Tag (JJJJ-MM-TT), an dem das Gerät das Profil von selbst entfernt.
+    /// Day (YYYY-MM-DD) on which the device removes the profile by itself.
     #[serde(default)]
     pub removal_date: Option<String>,
-    /// Text, den das Gerät vor der Installation anzeigt.
+    /// Text the device shows before installing.
     #[serde(default)]
     pub consent_text: String,
     pub payloads: Vec<PayloadData>,
@@ -32,24 +35,24 @@ pub struct PayloadData {
     pub kind: String,
     pub uuid: String,
     pub fields: Map<String, Value>,
-    /// Namen der gesetzten geheimen Felder.
+    /// Names of the secret fields that are set.
     pub secrets: Vec<String>,
-    /// Fingerabdruck je Geheimnis, nur in veröffentlichten Ständen; dient dem Vergleich zweier Versionen.
+    /// Fingerprint of each secret, only in published states; used to compare two versions.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub marks: HashMap<String, String>,
 }
 
-/// Geheimnisse je Payload-UUID und Feld.
+/// Secrets by payload UUID and field.
 pub type SecretMap = HashMap<String, HashMap<String, String>>;
 
 pub enum Secrets<'a> {
-    /// Echte Werte, für die Auslieferung.
+    /// Real values, for delivery.
     Real(&'a SecretMap),
-    /// Für die Vorschau: Passwörter geschwärzt, Dateien nur benannt.
+    /// For the preview: passwords redacted, files only named.
     Redacted,
 }
 
-/// Version und Zeitpunkt der Veröffentlichung; erscheinen in der Beschreibung am Gerät.
+/// Version and time of publication; shown in the description on the device.
 #[derive(Clone, Copy, Debug)]
 pub struct Stamp {
     pub number: i64,
@@ -67,8 +70,11 @@ pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Re
     }
 
     let status = match stamp {
-        Some(s) => format!("Version {} vom {}", s.number, german_date(s.published_at)),
-        None => "Entwurf, noch nicht veröffentlicht".to_owned(),
+        Some(s) => tf(
+            "Version {number} of {date}",
+            &[("number", &s.number), ("date", &i18n::date(s.published_at))],
+        ),
+        None => t("Draft, not yet published").to_owned(),
     };
     let description = if snapshot.description.is_empty() {
         status
@@ -93,8 +99,8 @@ pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Re
     top.insert("PayloadType".into(), "Configuration".into());
     top.insert("PayloadUUID".into(), snapshot.uuid.clone().into());
     top.insert("PayloadVersion".into(), 1.into());
-    if let Some(t) = snapshot.removal_date.as_deref().and_then(day_to_unix) {
-        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t as u64);
+    if let Some(seconds) = snapshot.removal_date.as_deref().and_then(day_to_unix) {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds as u64);
         top.insert("RemovalDate".into(), Plist::Date(at.into()));
     }
     if !snapshot.consent_text.is_empty() {
@@ -114,20 +120,20 @@ fn render_payload(
     secrets: &Secrets,
 ) -> Result<Dictionary> {
     let kind = payloads::kind(&payload.kind)
-        .with_context(|| format!("unbekannte Payload-Art {}", payload.kind))?;
+        .with_context(|| format!("unknown payload kind {}", payload.kind))?;
     let fields = &payload.fields;
 
     let mut dict = Dictionary::new();
     if kind.id == "raw" {
-        // Der Inhalt kommt unverändert aus dem gespeicherten XML; nur die Kennungen setzt Mopo.
+        // The content comes unchanged from the stored XML; Mopo only sets the identifiers.
         if let Secrets::Real(map) = secrets {
             let xml = map
                 .get(&payload.uuid)
                 .and_then(|m| m.get("xml"))
-                .context("Inhalt des rohen Payloads fehlt")?;
+                .context("content of the raw payload is missing")?;
             dict = payloads::parse_raw(xml).map_err(anyhow::Error::msg)?.1;
         } else {
-            dict.insert("(Inhalt)".into(), "(XML, verschlüsselt gespeichert)".into());
+            dict.insert(t("(Content)").into(), t("(XML, stored encrypted)").into());
         }
         if !dict.contains_key("PayloadDisplayName") {
             dict.insert("PayloadDisplayName".into(), kind.title(fields).into());
@@ -168,7 +174,7 @@ fn render_payload(
                 .and_then(|m| m.get(key))
                 .cloned()
                 .map(Some)
-                .with_context(|| format!("Geheimnis {key} fehlt")),
+                .with_context(|| format!("secret {key} is missing")),
         }
     };
 
@@ -188,7 +194,7 @@ fn render_payload(
                     .get(field.key)
                     .and_then(|f| f.get("name"))
                     .and_then(Value::as_str)
-                    .unwrap_or("datei");
+                    .unwrap_or_else(|| t("file"));
                 let data = if is_secret {
                     secret(field.key)?
                 } else {
@@ -200,17 +206,21 @@ fn render_payload(
                 };
                 match (data, secrets) {
                     (None, _) => None,
-                    (Some(_), Secrets::Redacted) if is_secret => Some(Plist::String(format!(
-                        "(Datei {name}, verschlüsselt gespeichert)"
+                    (Some(_), Secrets::Redacted) if is_secret => Some(Plist::String(tf(
+                        "(File {name}, stored encrypted)",
+                        &[("name", &name)],
                     ))),
                     (Some(data), Secrets::Redacted) => {
                         let size = STANDARD.decode(&data).map(|b| b.len()).unwrap_or(0);
-                        Some(Plist::String(format!("(Datei {name}, {size} Bytes)")))
+                        Some(Plist::String(tf(
+                            "(File {name}, {size} bytes)",
+                            &[("name", &name), ("size", &size)],
+                        )))
                     }
                     (Some(data), Secrets::Real(_)) => Some(Plist::Data(
                         STANDARD
                             .decode(data)
-                            .context("Dateiinhalt ist kein Base64")?,
+                            .context("file content is not Base64")?,
                     )),
                 }
             }
@@ -219,7 +229,7 @@ fn render_payload(
         let redacted = matches!(secrets, Secrets::Redacted)
             && matches!(field.input, Input::Secret { .. } | Input::File { .. });
         if let Some(value) = value {
-            // Geschwärzte Werte bleiben lesbarer Text, auch wo im echten Profil Binärdaten stehen.
+            // Redacted values stay readable text, even where the real profile holds binary data.
             let value = if redacted {
                 value
             } else {
@@ -229,7 +239,7 @@ fn render_payload(
         }
     }
 
-    // Was sich nicht eins zu eins aus einem Feld ergibt.
+    // Whatever does not follow one to one from a field.
     match kind.id {
         "subscribed_calendar" => {
             let https = fields
@@ -239,7 +249,7 @@ fn render_payload(
             dict.insert("SubCalAccountUseSSL".into(), https.into());
         }
         "ldap" => {
-            // Ohne Suchbasis ist der Sucheintrag ungültig; dann entfällt er ganz.
+            // Without a search base the search entry is invalid; it is dropped entirely.
             if !fields.contains_key("search_base") {
                 dict.remove("LDAPSearchSettings");
             }
@@ -279,28 +289,13 @@ fn render_payload(
     Ok(dict)
 }
 
-/// Datum als `TT.MM.JJJJ` (UTC).
-pub fn german_date(unix_seconds: i64) -> String {
-    // Umrechnung nach Howard Hinnant, „days_from_civil" rückwärts.
-    let z = unix_seconds.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{day:02}.{month:02}.{year}")
-}
-
-/// Setzt in ein fertiges Profil die Werte einer Variante ein: überall, wo `{{name}}` steht.
+/// Fills the values of a variant into a finished profile: wherever it says `{{name}}`.
 pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Vec<u8>> {
     fn walk(value: &mut Plist, values: &HashMap<String, String>) {
         match value {
             Plist::String(s) if s.contains("{{") => *s = payloads::fill(s, values),
             Plist::Data(bytes) => {
-                // Manche Geheimnisse stehen als Binärdaten im Profil (etwa der Schlüssel eines IPsec-VPN).
+                // Some secrets are binary data in the profile (such as the key of an IPsec VPN).
                 if let Ok(text) = std::str::from_utf8(bytes)
                     && text.contains("{{")
                 {
@@ -312,8 +307,8 @@ pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Ve
             _ => {}
         }
     }
-    let mut root = Plist::from_reader_xml(profile).context("fertiges Profil lesen")?;
-    // Name und Beschreibung des Profils bleiben, wie sie sind; ersetzt wird nur in den Inhalten.
+    let mut root = Plist::from_reader_xml(profile).context("reading the finished profile")?;
+    // Name and description of the profile stay as they are; only the payloads are filled in.
     if let Some(Plist::Array(content)) = root
         .as_dictionary_mut()
         .and_then(|d| d.get_mut("PayloadContent"))
@@ -325,7 +320,7 @@ pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Ve
     Ok(out)
 }
 
-/// Einfache JSON-Werte als Plist; Listen nur aus Texten und Zahlen.
+/// Simple JSON values as plist; lists only of texts and numbers.
 fn from_json(value: &Value) -> Option<Plist> {
     match value {
         Value::String(s) => Some(Plist::String(s.clone())),
@@ -360,8 +355,8 @@ fn encode(value: Plist, encode: Encode) -> Plist {
     }
 }
 
-/// Setzt einen Wert unter einem Pfad wie `IKEv2.RemoteAddress`. Der Abschnitt `0` steht für den
-/// einzigen Eintrag einer Liste (`APNs.0.Name`).
+/// Sets a value under a path such as `IKEv2.RemoteAddress`. The segment `0` stands for the
+/// only entry of a list (`APNs.0.Name`).
 fn insert_path(dict: &mut Dictionary, path: &str, value: Plist) {
     let parts: Vec<&str> = path.split('.').collect();
     put(dict, &parts, value);
@@ -398,7 +393,7 @@ fn put(dict: &mut Dictionary, parts: &[&str], value: Plist) {
     }
 }
 
-/// Unix-Sekunden (UTC, Mitternacht) eines Tages im Format JJJJ-MM-TT.
+/// Unix seconds (UTC, midnight) of a day written as YYYY-MM-DD.
 pub fn day_to_unix(day: &str) -> Option<i64> {
     let mut parts = day.split('-');
     let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
@@ -428,7 +423,7 @@ pub fn day_to_unix(day: &str) -> Option<i64> {
     {
         return None;
     }
-    // Tage seit 1970-01-01 (Howard Hinnant, days_from_civil).
+    // Days since 1970-01-01 (Howard Hinnant, days_from_civil).
     let yy = if m <= 2 { y - 1 } else { y };
     let era = yy.div_euclid(400);
     let yoe = yy.rem_euclid(400);
@@ -442,11 +437,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn datum() {
-        assert_eq!(german_date(0), "01.01.1970");
-        assert_eq!(german_date(951_782_400), "29.02.2000");
-        assert_eq!(german_date(1_798_502_400), "29.12.2026");
-        assert_eq!(german_date(1_798_588_799), "29.12.2026");
+    fn days() {
         assert_eq!(day_to_unix("2026-12-29"), Some(1_798_502_400));
         assert_eq!(day_to_unix("2000-02-29"), Some(951_782_400));
         for bad in ["2026-02-29", "2026-13-01", "26-1-1", "2026-12-29T00", ""] {
@@ -455,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn pfade() {
+    fn paths() {
         let mut dict = Dictionary::new();
         insert_path(&mut dict, "A.B", "x".into());
         insert_path(&mut dict, "A.C", 1.into());

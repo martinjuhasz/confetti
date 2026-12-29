@@ -1,4 +1,4 @@
-//! Mopo: Portal für iOS-Konfigurationsprofile.
+//! Mopo: a web portal for iOS configuration profiles.
 
 pub mod assets;
 pub mod audit;
@@ -9,6 +9,7 @@ pub mod db;
 pub mod delivery;
 pub mod diff;
 pub mod error;
+pub mod i18n;
 pub mod import;
 pub mod payloads;
 pub mod profiles;
@@ -59,6 +60,7 @@ impl AppState {
 
 pub fn app(state: AppState) -> Router {
     let api = Router::new()
+        .route("/meta", get(meta))
         .route("/me", get(me))
         .merge(profiles::routes())
         .merge(delivery::api_routes())
@@ -85,11 +87,19 @@ async fn healthz(State(state): State<AppState>) -> Result<&'static str, ApiError
     Ok("ok")
 }
 
+/// What the interface needs before anyone is signed in.
+async fn meta() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "lang": i18n::lang().code(),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
 async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
     Json(user)
 }
 
-/// Ändernde Anfragen nur von der eigenen Seite (Schutz vor CSRF, zusätzlich zu `SameSite=Lax`).
+/// Changing requests only from our own pages (CSRF protection, on top of `SameSite=Lax`).
 async fn same_origin(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let safe = matches!(
         *request.method(),
@@ -105,11 +115,11 @@ async fn same_origin(State(state): State<AppState>, request: Request, next: Next
         let allowed = match (text("origin"), text("sec-fetch-site")) {
             (Some(origin), _) => origin == state.config.public_origin(),
             (None, Some(site)) => matches!(site, "same-origin" | "none"),
-            // Kein Browser: es gibt kein fremdes Cookie, das missbraucht werden könnte.
+            // Not a browser: there is no foreign cookie that could be abused.
             (None, None) => true,
         };
         if !allowed {
-            return (StatusCode::FORBIDDEN, "fremde Herkunft").into_response();
+            return (StatusCode::FORBIDDEN, "foreign origin").into_response();
         }
     }
     next.run(request).await

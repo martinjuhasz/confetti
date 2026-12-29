@@ -1,4 +1,4 @@
-//! Profile, ihre Entwürfe und veröffentlichten Versionen: Ablage und Schnittstelle.
+//! Profiles, their drafts and published versions: storage and API.
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +19,7 @@ use crate::{
     crypto::{MasterKey, new_uuid},
     db::now,
     error::ApiError,
+    i18n::{t, tf},
     payloads::{self, FieldError, Kind},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot, Stamp},
     session::CurrentUser,
@@ -49,7 +50,7 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-// ---------------------------------------------------------------- Ausgabe
+// ---------------------------------------------------------------- Output
 
 #[derive(Debug, Serialize)]
 pub struct ProfileSummary {
@@ -57,12 +58,12 @@ pub struct ProfileSummary {
     pub name: String,
     pub description: String,
     pub organization: String,
-    /// Tag (JJJJ-MM-TT), an dem das Gerät das Profil von selbst entfernt.
+    /// Day (YYYY-MM-DD) on which the device removes the profile by itself.
     pub removal_date: Option<String>,
-    /// Text, den das Gerät vor der Installation anzeigt.
+    /// Text the device shows before installing.
     pub consent_text: String,
     pub identifier: String,
-    /// Der Entwurf weicht vom zuletzt veröffentlichten Stand ab.
+    /// The draft differs from the last published state.
     pub draft_dirty: bool,
     pub archived: bool,
     pub updated_at: i64,
@@ -74,12 +75,12 @@ pub struct ProfileSummary {
 #[derive(Debug, Serialize)]
 pub struct PayloadOut {
     pub id: i64,
-    /// Darauf zeigen Verweise anderer Inhalte, zum Beispiel ein VPN auf sein Zertifikat.
+    /// References from other payloads point here, for example a VPN to its certificate.
     pub uuid: String,
     pub kind: String,
     pub title: String,
     pub fields: Map<String, Value>,
-    /// Namen der gesetzten Geheimnisse. Die Werte verlassen den Dienst nur im fertigen Profil.
+    /// Names of the secrets that are set. The values leave the service only inside the finished profile.
     pub secrets: Vec<String>,
 }
 
@@ -97,7 +98,7 @@ pub struct ProfileDetail {
     pub summary: ProfileSummary,
     pub payloads: Vec<PayloadOut>,
     pub versions: Vec<VersionOut>,
-    /// Platzhalter des Profils; mit ihnen gibt es das Profil in Varianten.
+    /// Placeholders of the profile; with them the profile comes in variants.
     pub variables: Vec<Variable>,
     pub variants: Vec<VariantOut>,
 }
@@ -145,9 +146,9 @@ fn summary(row: SummaryRow) -> ProfileSummary {
     }
 }
 
-// ---------------------------------------------------------------- Ablage
+// ---------------------------------------------------------------- Storage
 
-/// Name, Beschreibung, Organisation, Bezeichner, UUID, Datum zum Entfernen, Hinweistext.
+/// Name, description, organization, identifier, UUID, removal date, consent text.
 type DraftRow = (
     String,
     String,
@@ -158,7 +159,7 @@ type DraftRow = (
     String,
 );
 
-/// Der Entwurf eines Profils: Stand ohne Geheimnisse, dazu die Zeilen-IDs der Payloads in derselben Reihenfolge.
+/// The draft of a profile: its state without secrets, plus the row IDs of the payloads in the same order.
 pub(crate) async fn load_draft(
     conn: &mut SqliteConnection,
     id: i64,
@@ -198,7 +199,7 @@ pub(crate) async fn load_draft(
         payloads.push(PayloadData {
             kind,
             uuid,
-            fields: serde_json::from_str(&fields).context("gespeicherte Felder lesen")?,
+            fields: serde_json::from_str(&fields).context("reading the stored fields")?,
             secrets: names.remove(&payload_id).unwrap_or_default(),
             marks: HashMap::new(),
         });
@@ -226,7 +227,7 @@ fn version_context(profile_uuid: &str, number: i64) -> String {
     format!("version:{profile_uuid}:{number}")
 }
 
-/// Entschlüsselt alle Geheimnisse des Entwurfs.
+/// Decrypts all secrets of the draft.
 pub(crate) async fn load_secrets(
     conn: &mut SqliteConnection,
     key: &MasterKey,
@@ -242,7 +243,7 @@ pub(crate) async fn load_secrets(
     let mut map = SecretMap::new();
     for (uuid, field, sealed) in rows {
         let plain = key.open(&secret_context(&uuid, &field), &sealed)?;
-        let text = String::from_utf8(plain).context("Geheimnis ist kein Text")?;
+        let text = String::from_utf8(plain).context("secret is not text")?;
         map.entry(uuid).or_default().insert(field, text);
     }
     Ok(map)
@@ -339,7 +340,7 @@ pub(crate) async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDet
     })
 }
 
-// ---------------------------------------------------------------- Profile
+// ---------------------------------------------------------------- Profiles
 
 async fn kinds(_: CurrentUser) -> Json<&'static [Kind]> {
     Json(payloads::kinds())
@@ -382,6 +383,7 @@ impl ProfileInput {
                 .filter(|d| !d.is_empty()),
             consent_text: self.consent_text.trim().to_owned(),
         };
+        let at_most = |max: usize| tf("At most {max} characters.", &[("max", &max)]);
         let mut errors = Vec::new();
         let mut problem = |field: &str, message: &str| {
             errors.push(FieldError {
@@ -390,24 +392,27 @@ impl ProfileInput {
             })
         };
         if clean.name.is_empty() {
-            problem("name", "Pflichtfeld.");
+            problem("name", t("Required field."));
         } else if clean.name.chars().count() > 100 {
-            problem("name", "Höchstens 100 Zeichen.");
+            problem("name", &at_most(100));
         }
         if clean.description.chars().count() > 1000 {
-            problem("description", "Höchstens 1000 Zeichen.");
+            problem("description", &at_most(1000));
         }
         if clean.organization.chars().count() > 100 {
-            problem("organization", "Höchstens 100 Zeichen.");
+            problem("organization", &at_most(100));
         }
         if clean.consent_text.chars().count() > 2000 {
-            problem("consent_text", "Höchstens 2000 Zeichen.");
+            problem("consent_text", &at_most(2000));
         }
         if let Some(date) = &clean.removal_date {
             match render::day_to_unix(date) {
-                None => problem("removal_date", "Datum im Format JJJJ-MM-TT erwartet."),
-                Some(t) if t <= now() => {
-                    problem("removal_date", "Das Datum muss in der Zukunft liegen.")
+                None => problem(
+                    "removal_date",
+                    t("Expected a date in the format YYYY-MM-DD."),
+                ),
+                Some(day) if day <= now() => {
+                    problem("removal_date", t("The date must be in the future."))
                 }
                 Some(_) => {}
             }
@@ -420,7 +425,7 @@ impl ProfileInput {
     }
 }
 
-/// Bezeichner aus dem umgedrehten Hostnamen des Portals, zum Beispiel `org.example.mopo.<uuid>`.
+/// Identifier from the reversed host name of the portal, for example `org.example.mopo.<uuid>`.
 fn new_identifier(state: &AppState, uuid: &str) -> String {
     let prefix = match state.config.public_url.host() {
         Some(url::Host::Domain(domain)) if domain.contains('.') => {
@@ -437,7 +442,7 @@ pub(crate) async fn insert_profile(
     input: &ProfileInput,
 ) -> Result<(i64, String), ApiError> {
     let uuid = new_uuid();
-    let t = now();
+    let created = now();
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO profiles (name, description, organization, removal_date, consent_text, identifier, uuid, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
@@ -449,8 +454,8 @@ pub(crate) async fn insert_profile(
     .bind(&input.consent_text)
     .bind(new_identifier(state, &uuid))
     .bind(&uuid)
-    .bind(t)
-    .bind(t)
+    .bind(created)
+    .bind(created)
     .fetch_one(&mut *conn)
     .await?;
     Ok((id, uuid))
@@ -469,7 +474,7 @@ async fn create(
         &state.db,
         &user.name,
         Some((id, &input.name)),
-        "Profil angelegt",
+        t("Profile created"),
     )
     .await;
     Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
@@ -511,7 +516,7 @@ async fn update(
         &state.db,
         &user.name,
         Some((id, &input.name)),
-        "Allgemeine Angaben geändert",
+        t("General settings changed"),
     )
     .await;
     Ok(Json(read_detail(&state.db, id).await?))
@@ -538,9 +543,9 @@ async fn archive(
     }
     let detail = read_detail(&state.db, id).await?;
     let text = if input.archived {
-        "Profil archiviert"
+        t("Profile archived")
     } else {
-        "Profil wiederhergestellt"
+        t("Profile restored")
     };
     audit::record(
         &state.db,
@@ -552,8 +557,8 @@ async fn archive(
     Ok(Json(detail))
 }
 
-/// Löschen geht nur, solange nichts veröffentlicht wurde. Danach kann ein Gerät das Profil tragen;
-/// dann wird archiviert statt gelöscht.
+/// Deleting works only as long as nothing has been published. After that a device may carry the profile;
+/// it is then archived instead of deleted.
 async fn delete(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -567,8 +572,8 @@ async fn delete(
             .await?;
     if versions > 0 {
         return Err(ApiError::Conflict(
-            "Das Profil wurde schon veröffentlicht. Es lässt sich archivieren, aber nicht löschen."
-                .into(),
+            t("The profile has already been published. It can be archived, but not deleted.")
+                .to_owned(),
         ));
     }
     let deleted: Option<(String,)> =
@@ -578,19 +583,19 @@ async fn delete(
             .await?;
     let (name,) = deleted.ok_or(ApiError::NotFound)?;
     tx.commit().await?;
-    // Ohne Profil-ID: die Zeile gibt es nicht mehr, der Name bleibt im Eintrag lesbar.
+    // Without a profile ID: the row is gone, the name stays readable in the entry.
     audit::record(
         &state.db,
         &user.name,
         None,
-        &format!("Profil „{name}“ gelöscht"),
+        &tf("Profile “{name}” deleted", &[("name", &name)]),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Kopiert den Entwurf in ein neues Profil mit eigenem Bezeichner und eigenen UUIDs,
-/// sodass beide nebeneinander auf einem Gerät liegen können.
+/// Copies the draft into a new profile with its own identifier and its own UUIDs,
+/// so that both can sit side by side on one device.
 async fn duplicate(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -602,7 +607,7 @@ async fn duplicate(
     let secrets = load_secrets(&mut tx, key, id).await?;
 
     let input = ProfileInput {
-        name: format!("Kopie von {}", draft.name)
+        name: tf("Copy of {name}", &[("name", &draft.name)])
             .chars()
             .take(100)
             .collect(),
@@ -612,13 +617,13 @@ async fn duplicate(
         consent_text: draft.consent_text.clone(),
     };
     let (new_id, _) = insert_profile(&mut tx, &state, &input).await?;
-    // Platzhalter gehören zum Aufbau des Profils und ziehen mit; die Varianten und ihre Werte nicht.
+    // Placeholders are part of the profile's structure and come along; the variants and their values do not.
     sqlx::query("UPDATE profiles SET variables = (SELECT variables FROM profiles WHERE id = ?) WHERE id = ?")
         .bind(id)
         .bind(new_id)
         .execute(&mut *tx)
         .await?;
-    // Die Kopie bekommt eigene UUIDs; Verweise zwischen den Inhalten ziehen mit um.
+    // The copy gets its own UUIDs; references between the payloads follow.
     let uuids: HashMap<&str, String> = draft
         .payloads
         .iter()
@@ -662,7 +667,7 @@ async fn duplicate(
         &state.db,
         &user.name,
         Some((new_id, &input.name)),
-        &format!("Als Kopie von „{}“ angelegt", draft.name),
+        &tf("Created as a copy of “{name}”", &[("name", &draft.name)]),
     )
     .await;
     Ok((
@@ -673,7 +678,7 @@ async fn duplicate(
 
 // ---------------------------------------------------------------- Payloads
 
-/// UUID und Art der übrigen Inhalte eines Profils; darauf dürfen Verweise zeigen.
+/// UUID and kind of the other payloads of a profile; references may point to these.
 pub(crate) async fn other_payloads(
     conn: &mut SqliteConnection,
     profile_id: i64,
@@ -690,7 +695,7 @@ pub(crate) async fn other_payloads(
 
 #[derive(Debug, Deserialize)]
 struct PayloadInput {
-    /// Nur beim Anlegen; die Art eines Payloads ändert sich danach nicht.
+    /// Only when creating; the kind of a payload does not change afterwards.
     #[serde(default)]
     kind: String,
     #[serde(default)]
@@ -706,7 +711,7 @@ async fn add_payload(
     Json(input): Json<PayloadInput>,
 ) -> Result<(StatusCode, Json<ProfileDetail>), ApiError> {
     let kind = payloads::kind(&input.kind)
-        .ok_or_else(|| ApiError::BadRequest("Unbekannte Art.".into()))?;
+        .ok_or_else(|| ApiError::BadRequest(t("Unknown kind.").to_owned()))?;
     let mut tx = state.db.begin().await?;
     let others = other_payloads(&mut tx, id, None).await?;
     let checked = payloads::check(
@@ -741,7 +746,10 @@ async fn add_payload(
     .await?;
     tx.commit().await?;
     let detail = read_detail(&state.db, id).await?;
-    let text = format!("Inhalt hinzugefügt: {}", kind.title(&checked.fields));
+    let text = tf(
+        "Payload added: {title}",
+        &[("title", &kind.title(&checked.fields))],
+    );
     audit::record(
         &state.db,
         &user.name,
@@ -766,7 +774,7 @@ async fn update_payload(
             .fetch_optional(&mut *tx)
             .await?;
     let (kind, uuid) = row.ok_or(ApiError::NotFound)?;
-    let kind = payloads::kind(&kind).context("gespeicherte Art ist unbekannt")?;
+    let kind = payloads::kind(&kind).context("stored kind is unknown")?;
     let stored: Vec<(String,)> =
         sqlx::query_as("SELECT field FROM payload_secrets WHERE payload_id = ?")
             .bind(payload_id)
@@ -793,13 +801,13 @@ async fn update_payload(
     touch(&mut tx, id).await?;
     tx.commit().await?;
     let detail = read_detail(&state.db, id).await?;
-    // Ob ein Passwort gesetzt oder entfernt wurde, steht im Eintrag; der Wert nie.
-    let secrets = match (checked.set.is_empty(), checked.clear.is_empty()) {
-        (true, true) => "",
-        (false, _) => " (Passwort oder geheime Datei neu gesetzt)",
-        (true, false) => " (Passwort entfernt)",
+    // Whether a password was set or removed is in the entry; the value never is.
+    let template = match (checked.set.is_empty(), checked.clear.is_empty()) {
+        (true, true) => "Payload changed: {title}",
+        (false, _) => "Payload changed: {title} (password or secret file set anew)",
+        (true, false) => "Payload changed: {title} (password removed)",
     };
-    let text = format!("Inhalt geändert: {}{secrets}", kind.title(&checked.fields));
+    let text = tf(template, &[("title", &kind.title(&checked.fields))]);
     audit::record(
         &state.db,
         &user.name,
@@ -834,7 +842,7 @@ async fn delete_payload(
         (Some(k), Ok(f)) => k.title(&f),
         _ => kind,
     };
-    let text = format!("Inhalt entfernt: {title}");
+    let text = tf("Payload removed: {title}", &[("title", &title)]);
     audit::record(
         &state.db,
         &user.name,
@@ -845,14 +853,14 @@ async fn delete_payload(
     Ok(Json(detail))
 }
 
-// ---------------------------------------------------------------- Versionen
+// ---------------------------------------------------------------- Versions
 
 fn xml_response(bytes: Vec<u8>) -> Result<Json<Value>, ApiError> {
-    let xml = String::from_utf8(bytes).context("Profil ist kein UTF-8")?;
+    let xml = String::from_utf8(bytes).context("profile is not UTF-8")?;
     Ok(Json(json!({ "xml": xml })))
 }
 
-/// Ein Platzhalter, der in den Inhalten vorkommt, aber nicht festgelegt ist.
+/// A placeholder that occurs in the payloads but is not defined.
 fn unknown_placeholder(
     draft: &Snapshot,
     secrets: &SecretMap,
@@ -867,7 +875,7 @@ fn unknown_placeholder(
     }
     let mut all = Vec::new();
     for payload in &draft.payloads {
-        // Dateien (Objekte mit Name und Inhalt) bleiben außen vor.
+        // Files (objects with name and content) are left out.
         payload.fields.values().for_each(|v| texts(v, &mut all));
         if let Some(own) = secrets.get(&payload.uuid) {
             all.extend(own.values().map(String::as_str));
@@ -879,7 +887,7 @@ fn unknown_placeholder(
         .map(str::to_owned)
 }
 
-/// Trägt je Geheimnis einen Fingerabdruck ein, damit sich Versionen vergleichen lassen.
+/// Records a fingerprint for each secret so that versions can be compared.
 pub(crate) fn mark_secrets(draft: &mut Snapshot, secrets: &SecretMap, key: &MasterKey) {
     for payload in &mut draft.payloads {
         if let Some(own) = secrets.get(&payload.uuid) {
@@ -895,7 +903,7 @@ pub(crate) fn mark_secrets(draft: &mut Snapshot, secrets: &SecretMap, key: &Mast
     }
 }
 
-/// Der Entwurf als Profil, mit geschwärzten Passwörtern.
+/// The draft as a profile, with redacted passwords.
 async fn preview_draft(
     _: CurrentUser,
     State(state): State<AppState>,
@@ -912,7 +920,7 @@ struct PublishInput {
     note: String,
 }
 
-/// Macht aus dem Entwurf die nächste, unveränderliche Version.
+/// Turns the draft into the next, immutable version.
 async fn publish(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -933,24 +941,24 @@ async fn publish(
     .await?;
     if draft.payloads.is_empty() {
         return Err(ApiError::Conflict(
-            "Das Profil hat noch keine Inhalte.".into(),
+            t("The profile has no payloads yet.").to_owned(),
         ));
     }
     if let (false, Some(latest)) = (dirty, latest) {
-        return Err(ApiError::Conflict(format!(
-            "Seit Version {latest} hat sich nichts geändert."
+        return Err(ApiError::Conflict(tf(
+            "Nothing has changed since version {latest}.",
+            &[("latest", &latest)],
         )));
     }
-    // Die Regeln können seit dem Speichern strenger geworden sein; veröffentlicht wird nur, was heute gilt.
+    // The rules may have become stricter since saving; only what is valid today gets published.
     if draft
         .removal_date
         .as_deref()
         .and_then(render::day_to_unix)
-        .is_some_and(|t| t <= now())
+        .is_some_and(|day| day <= now())
     {
         return Err(ApiError::Conflict(
-            "Das Datum zum Entfernen liegt in der Vergangenheit. Bitte unter „Allgemein“ ändern."
-                .into(),
+            t("The removal date is in the past. Please change it under “General”.").to_owned(),
         ));
     }
     let all: Vec<(String, String)> = draft
@@ -959,12 +967,12 @@ async fn publish(
         .map(|p| (p.uuid.clone(), p.kind.clone()))
         .collect();
     for payload in &draft.payloads {
-        let kind = payloads::kind(&payload.kind).context("gespeicherte Art ist unbekannt")?;
+        let kind = payloads::kind(&payload.kind).context("stored kind is unknown")?;
         let stored: HashSet<String> = payload.secrets.iter().cloned().collect();
         if payloads::check(kind, &payload.fields, &Map::new(), &stored, &all).is_err() {
-            return Err(ApiError::Conflict(format!(
-                "„{}“ ist unvollständig. Bitte öffnen und speichern.",
-                kind.title(&payload.fields)
+            return Err(ApiError::Conflict(tf(
+                "“{title}” is incomplete. Please open and save it.",
+                &[("title", &kind.title(&payload.fields))],
             )));
         }
     }
@@ -972,8 +980,10 @@ async fn publish(
     let secrets = load_secrets(&mut tx, key, id).await?;
     let known = variants::variables(&mut tx, id).await?;
     if let Some(unknown) = unknown_placeholder(&draft, &secrets, &known) {
-        return Err(ApiError::Conflict(format!(
-            "Der Platzhalter {{{{{unknown}}}}} ist nicht festgelegt. Bitte unter „Varianten“ festlegen oder aus dem Inhalt entfernen."
+        // The braces are part of the value: `tf` has no way to escape them in a template.
+        return Err(ApiError::Conflict(tf(
+            "The placeholder {placeholder} is not defined. Please define it under “Variants” or remove it from the payload.",
+            &[("placeholder", &format!("{{{{{unknown}}}}}"))],
         )));
     }
     let mut draft = draft;
@@ -992,7 +1002,7 @@ async fn publish(
     .bind(&note)
     .bind(stamp.published_at)
     .bind(user.id)
-    .bind(serde_json::to_string(&draft).context("Stand speichern")?)
+    .bind(serde_json::to_string(&draft).context("storing the state")?)
     .bind(key.seal(&version_context(&draft.uuid, stamp.number), &profile)?)
     .execute(&mut *tx)
     .await?;
@@ -1002,8 +1012,11 @@ async fn publish(
         .await?;
     tx.commit().await?;
     let text = match note.is_empty() {
-        true => format!("Version {} veröffentlicht", stamp.number),
-        false => format!("Version {} veröffentlicht: {note}", stamp.number),
+        true => tf("Version {number} published", &[("number", &stamp.number)]),
+        false => tf(
+            "Version {number} published: {note}",
+            &[("number", &stamp.number), ("note", &note)],
+        ),
     };
     audit::record(&state.db, &user.name, Some((id, &draft.name)), &text).await;
     Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
@@ -1022,8 +1035,7 @@ async fn preview_version(
     .fetch_optional(&state.db)
     .await?;
     let (snapshot, published_at) = row.ok_or(ApiError::NotFound)?;
-    let snapshot: Snapshot =
-        serde_json::from_str(&snapshot).context("gespeicherten Stand lesen")?;
+    let snapshot: Snapshot = serde_json::from_str(&snapshot).context("reading the stored state")?;
     xml_response(render::render(
         &snapshot,
         Secrets::Redacted,
@@ -1034,7 +1046,7 @@ async fn preview_version(
     )?)
 }
 
-/// Dateiname aus dem Profilnamen, nur mit Zeichen, die in jedem Header und Dateisystem gehen.
+/// File name from the profile name, using only characters that work in every header and file system.
 fn file_name(name: &str, number: i64) -> String {
     let mut slug = String::new();
     for c in name.chars() {
@@ -1054,30 +1066,29 @@ fn file_name(name: &str, number: i64) -> String {
         }
     }
     let slug = slug.trim_matches('-');
-    let slug = if slug.is_empty() { "profil" } else { slug };
+    let slug = if slug.is_empty() { t("profile") } else { slug };
     format!("{slug}-v{number}.mobileconfig")
 }
 
-/// Meldung, wenn ein Profil mit Platzhaltern ohne Variante geladen werden soll.
-pub const NEEDS_VARIANT: &str =
-    "Dieses Profil gibt es nur als Variante. Bitte eine Variante wählen.";
+/// Message when a profile with placeholders is requested without a variant. English; pass it through `t`.
+pub const NEEDS_VARIANT: &str = "This profile only exists as a variant. Please choose a variant.";
 
 type VersionRow = (Vec<u8>, String, String, i64, i64, Option<i64>);
 
-/// Die fertige Datei einer Version, entschlüsselt.
+/// The finished file of a version, decrypted.
 pub struct VersionFile {
     pub profile_name: String,
     pub number: i64,
     pub published_at: i64,
     pub archived: bool,
-    /// Name der Variante, deren Werte eingesetzt sind.
+    /// Name of the variant whose values are filled in.
     pub variant_name: Option<String>,
     pub bytes: Vec<u8>,
 }
 
-/// Lädt eine Version eines Profils; ohne `number` die neueste. `None`, wenn es sie nicht gibt.
-/// Hat das Profil Platzhalter, werden die Werte der Variante `variant` eingesetzt; ohne Variante oder mit
-/// unvollständigen Werten gibt es einen Konflikt.
+/// Loads a version of a profile; without `number` the latest. `None` if there is none.
+/// If the profile has placeholders, the values of the variant `variant` are filled in; without a variant or
+/// with incomplete values the result is a conflict.
 pub async fn version_file(
     state: &AppState,
     profile_id: i64,
@@ -1107,7 +1118,7 @@ pub async fn version_file(
     };
     let mut variant_name = None;
     if has_variables {
-        let variant = variant.ok_or_else(|| ApiError::Conflict(NEEDS_VARIANT.into()))?;
+        let variant = variant.ok_or_else(|| ApiError::Conflict(t(NEEDS_VARIANT).to_owned()))?;
         let (name, values) = variants::values(state, profile_id, variant).await?;
         bytes = render::substitute(&bytes, &values)?;
         variant_name = Some(name);
@@ -1123,7 +1134,7 @@ pub async fn version_file(
 }
 
 impl VersionFile {
-    /// Antwort, die Safari als Konfigurationsprofil erkennt. Enthält die Passwörter im Klartext.
+    /// Response that Safari recognises as a configuration profile. Contains the passwords in plain text.
     pub fn into_response(self) -> Response {
         (
             [
@@ -1155,7 +1166,7 @@ impl VersionFile {
 
 #[derive(Debug, Deserialize)]
 struct DownloadQuery {
-    /// Variante, deren Werte eingesetzt werden.
+    /// Variant whose values are filled in.
     variant: Option<i64>,
 }
 
@@ -1169,8 +1180,14 @@ async fn download_version(
         .await?
         .ok_or(ApiError::NotFound)?;
     let text = match &file.variant_name {
-        Some(variant_name) => format!("Version {number} als Variante „{variant_name}“ geladen"),
-        None => format!("Version {number} als Datei geladen"),
+        Some(variant_name) => tf(
+            "Version {number} downloaded as variant “{variant}”",
+            &[("number", &number), ("variant", variant_name)],
+        ),
+        None => tf(
+            "Version {number} downloaded as a file",
+            &[("number", &number)],
+        ),
     };
     audit::record(&state.db, &user.name, Some((id, &file.profile_name)), &text).await;
     Ok(file.into_response())
@@ -1181,12 +1198,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dateiname() {
+    fn file_names() {
         assert_eq!(
             file_name("Müllers Mail & Kalender", 3),
             "Muellers-Mail-Kalender-v3.mobileconfig"
         );
         assert_eq!(file_name("  \"; rm ", 1), "rm-v1.mobileconfig");
-        assert_eq!(file_name("日本", 2), "profil-v2.mobileconfig");
+        assert_eq!(file_name("日本", 2), "profile-v2.mobileconfig");
     }
 }

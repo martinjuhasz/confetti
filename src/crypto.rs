@@ -1,4 +1,4 @@
-//! Verschlüsselung der Geheimnisse mit XChaCha20-Poly1305 und einem Hauptschlüssel aus der Umgebung.
+//! Encryption of the secrets with XChaCha20-Poly1305 and a master key from the environment.
 
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -12,11 +12,11 @@ const NONCE_LEN: usize = 24;
 const CHECK_KEY: &str = "master_key_check";
 const CHECK_TEXT: &[u8] = b"mopo";
 
-/// Der Hauptschlüssel. Liegt nur im Arbeitsspeicher, nie in der Datenbank.
+/// The master key. Held in memory only, never in the database.
 #[derive(Clone)]
 pub struct MasterKey([u8; 32]);
 
-// Eigenes Debug, damit der Schlüssel nie in ein Log gerät.
+// Custom Debug, so the key never ends up in a log.
 impl std::fmt::Debug for MasterKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("MasterKey(***)")
@@ -24,16 +24,16 @@ impl std::fmt::Debug for MasterKey {
 }
 
 impl MasterKey {
-    /// Liest 32 Bytes in Base64, wie sie `openssl rand -base64 32` erzeugt.
+    /// Reads 32 bytes in Base64, as produced by `openssl rand -base64 32`.
     pub fn from_base64(text: &str) -> Result<Self> {
         let bytes = STANDARD
             .decode(text.trim())
             .ok()
-            .context("MOPO_MASTER_KEY ist kein gültiges Base64")?;
+            .context("MOPO_MASTER_KEY is not valid Base64")?;
         let bytes: [u8; 32] = bytes
             .try_into()
             .ok()
-            .context("MOPO_MASTER_KEY muss genau 32 Bytes lang sein (openssl rand -base64 32)")?;
+            .context("MOPO_MASTER_KEY must be exactly 32 bytes long (openssl rand -base64 32)")?;
         Ok(Self(bytes))
     }
 
@@ -41,8 +41,8 @@ impl MasterKey {
         Self(rand::random())
     }
 
-    /// Kurzer Fingerabdruck eines Geheimnisses, um zwei Stände zu vergleichen, ohne den Wert zu kennen.
-    /// Ohne den Hauptschlüssel lässt er sich weder berechnen noch durchprobieren.
+    /// Short fingerprint of a secret, to compare two states without knowing the value.
+    /// Without the master key it can neither be computed nor brute-forced.
     pub fn fingerprint(&self, context: &str, plaintext: &[u8]) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
@@ -61,8 +61,8 @@ impl MasterKey {
         XChaCha20Poly1305::new(&self.0.into())
     }
 
-    /// Verschlüsselt `plaintext`. `context` bindet das Ergebnis an seinen Ort (zum Beispiel Payload
-    /// und Feld), sodass ein Chiffrat nicht an eine andere Stelle kopiert werden kann.
+    /// Encrypts `plaintext`. `context` ties the result to its place (for example payload and field),
+    /// so a ciphertext cannot be copied to another place.
     pub fn seal(&self, context: &str, plaintext: &[u8]) -> Result<Vec<u8>> {
         let nonce: [u8; NONCE_LEN] = rand::random();
         let sealed = self
@@ -75,14 +75,14 @@ impl MasterKey {
                 },
             )
             .ok()
-            .context("Verschlüsseln fehlgeschlagen")?;
+            .context("encryption failed")?;
         let mut out = nonce.to_vec();
         out.extend(sealed);
         Ok(out)
     }
 
     pub fn open(&self, context: &str, sealed: &[u8]) -> Result<Vec<u8>> {
-        ensure!(sealed.len() > NONCE_LEN, "Chiffrat ist zu kurz");
+        ensure!(sealed.len() > NONCE_LEN, "ciphertext is too short");
         let (nonce, body) = sealed.split_at(NONCE_LEN);
         let nonce: [u8; NONCE_LEN] = nonce.try_into()?;
         self.cipher()
@@ -94,13 +94,11 @@ impl MasterKey {
                 },
             )
             .ok()
-            .context(
-                "Entschlüsseln fehlgeschlagen (falscher Hauptschlüssel oder beschädigte Daten)",
-            )
+            .context("decryption failed (wrong master key or damaged data)")
     }
 
-    /// Legt beim ersten Start einen Prüfwert ab und bricht später ab, wenn der Schlüssel nicht mehr
-    /// zur Datenbank passt. So fällt ein vertauschter Schlüssel beim Start auf, nicht erst beim Ausliefern.
+    /// Stores a check value on the first start and later aborts when the key no longer matches the
+    /// database. That way a swapped key is noticed at startup, not only when a profile is delivered.
     pub async fn verify(&self, pool: &SqlitePool) -> Result<()> {
         let stored: Option<(Vec<u8>,)> = sqlx::query_as("SELECT value FROM meta WHERE key = ?")
             .bind(CHECK_KEY)
@@ -110,8 +108,8 @@ impl MasterKey {
             Some((value,)) => {
                 if self.open(CHECK_KEY, &value).is_err() {
                     bail!(
-                        "MOPO_MASTER_KEY passt nicht zu dieser Datenbank. Mit einem anderen Schlüssel \
-                         sind die gespeicherten Passwörter nicht lesbar."
+                        "MOPO_MASTER_KEY does not match this database. The stored passwords cannot be \
+                         read with a different key."
                     );
                 }
             }
@@ -127,7 +125,7 @@ impl MasterKey {
     }
 }
 
-/// Zufällige UUID (Version 4) in Großbuchstaben, wie Apple sie in Profilen schreibt.
+/// Random UUID (version 4) in upper case, the way Apple writes them in profiles.
 pub fn new_uuid() -> String {
     let mut b: [u8; 16] = rand::random();
     b[6] = (b[6] & 0x0f) | 0x40;
@@ -148,23 +146,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hin_und_zurueck() {
+    fn round_trip() {
         let key = MasterKey::random();
-        let sealed = key.seal("payload:A:password", b"geheim").unwrap();
-        assert!(!sealed.windows(6).any(|w| w == b"geheim"));
-        assert_eq!(key.open("payload:A:password", &sealed).unwrap(), b"geheim");
+        let sealed = key.seal("payload:A:password", b"secret").unwrap();
+        assert!(!sealed.windows(6).any(|w| w == b"secret"));
+        assert_eq!(key.open("payload:A:password", &sealed).unwrap(), b"secret");
     }
 
     #[test]
-    fn gleiches_geheimnis_verschiedene_chiffrate() {
+    fn same_secret_different_ciphertexts() {
         let key = MasterKey::random();
         assert_ne!(key.seal("c", b"x").unwrap(), key.seal("c", b"x").unwrap());
     }
 
     #[test]
-    fn falscher_schluessel_ort_oder_inhalt_scheitert() {
+    fn wrong_key_place_or_content_fails() {
         let key = MasterKey::random();
-        let mut sealed = key.seal("payload:A:password", b"geheim").unwrap();
+        let mut sealed = key.seal("payload:A:password", b"secret").unwrap();
         assert!(
             MasterKey::random()
                 .open("payload:A:password", &sealed)
@@ -177,15 +175,15 @@ mod tests {
     }
 
     #[test]
-    fn schluessel_format() {
+    fn key_format() {
         assert!(MasterKey::from_base64(&STANDARD.encode([7u8; 32])).is_ok());
         assert!(MasterKey::from_base64(&STANDARD.encode([7u8; 16])).is_err());
-        assert!(MasterKey::from_base64("kein base64!").is_err());
+        assert!(MasterKey::from_base64("not base64!").is_err());
         assert_eq!(format!("{:?}", MasterKey::random()), "MasterKey(***)");
     }
 
     #[tokio::test]
-    async fn pruefwert_erkennt_fremden_schluessel() {
+    async fn check_value_detects_foreign_key() {
         let pool = crate::db::open_in_memory().await.unwrap();
         let key = MasterKey::random();
         key.verify(&pool).await.unwrap();
@@ -194,7 +192,7 @@ mod tests {
     }
 
     #[test]
-    fn uuid_form() {
+    fn uuid_shape() {
         let u = new_uuid();
         assert_eq!(u.len(), 36);
         assert_eq!(&u[14..15], "4");

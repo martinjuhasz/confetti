@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { api, ApiError, formatTime, send, type CreatedLink, type DownloadLink, type LinkStatus, type Variant } from '#lib';
+	import { t } from '#lib/i18n.js';
 
 	interface Props {
 		profileId: number;
-		/** Ohne veröffentlichte Version gibt es nichts auszuliefern. */
+		/** Without a published version there is nothing to deliver. */
 		published: boolean;
-		/** Hat das Profil Platzhalter, gehört jeder Link zu einer Variante. */
+		/** If the profile has placeholders, every link belongs to a variant. */
 		hasVariants: boolean;
 		variants: Variant[];
 	}
@@ -25,23 +26,23 @@
 	let singleUse = $state(false);
 
 	const lifetimes = [
-		[1, '1 Stunde'],
-		[24, '1 Tag'],
-		[168, '7 Tage'],
-		[720, '30 Tage']
+		[1, t('1 hour')],
+		[24, t('1 day')],
+		[168, t('7 days')],
+		[720, t('30 days')]
 	] as const;
 	const statusText: Record<LinkStatus, string> = {
-		active: 'aktiv',
-		expired: 'abgelaufen',
-		revoked: 'widerrufen',
-		used: 'verbraucht'
+		active: t('active'),
+		expired: t('expired'),
+		revoked: t('revoked'),
+		used: t('used')
 	};
 
 	async function load() {
 		try {
 			links = await api<DownloadLink[]>(base);
 		} catch (e) {
-			failure = e instanceof Error ? e.message : 'Links konnten nicht geladen werden.';
+			failure = e instanceof Error ? e.message : t('Links could not be loaded.');
 		}
 	}
 	$effect(() => {
@@ -67,21 +68,21 @@
 			await load();
 		} catch (e) {
 			if (e instanceof ApiError && e.fields.length) errors = Object.fromEntries(e.fields.map((f) => [f.field, f.message]));
-			else failure = e instanceof Error ? e.message : 'Anlegen fehlgeschlagen.';
+			else failure = e instanceof Error ? e.message : t('Creating failed.');
 		} finally {
 			busy = false;
 		}
 	}
 
 	async function revoke(link: DownloadLink) {
-		if (!confirm(`Link „${link.label}“ widerrufen? Er funktioniert danach nicht mehr.`)) return;
+		if (!confirm(t('Revoke link “{label}”? It will stop working afterwards.', { label: link.label }))) return;
 		failure = '';
 		try {
 			await send('DELETE', `${base}/${link.id}`);
 			if (created?.link.id === link.id) created = null;
 			await load();
 		} catch (e) {
-			failure = e instanceof Error ? e.message : 'Widerrufen fehlgeschlagen.';
+			failure = e instanceof Error ? e.message : t('Revoking failed.');
 		}
 	}
 
@@ -93,44 +94,43 @@
 </script>
 
 <section class="card">
-	<h2>Auslieferung per Link</h2>
+	<h2>{t('Delivery by link')}</h2>
 	<p class="muted">
-		Ein Link führt auf eine Anleitungsseite und liefert immer die neueste veröffentlichte Version. Wer ihn hat,
-		bekommt die Passwörter im Klartext, ganz ohne Anmeldung. Deshalb kurze Laufzeiten wählen.
+		{t('A link leads to an install page and always delivers the latest published version. Anyone who has it gets the passwords in plain text, without signing in. So choose short lifetimes.')}
 	</p>
 
 	{#if !published}
-		<p class="muted">Veröffentliche zuerst eine Version.</p>
+		<p class="muted">{t('Publish a version first.')}</p>
 	{:else if hasVariants && variants.length === 0}
-		<p class="muted">Das Profil hat Platzhalter. Lege oben unter „Varianten“ zuerst eine Variante an.</p>
+		<p class="muted">{t('The profile has placeholders. First create a variant above under “Variants”.')}</p>
 	{:else}
 		<form class="row create" onsubmit={create}>
 			{#if hasVariants}
 				<label>
-					<span class="label">Variante</span>
+					<span class="label">{t('Variant')}</span>
 					<select bind:value={variantId} aria-invalid={errors.variant_id ? 'true' : undefined}>
-						<option value="">Bitte wählen</option>
+						<option value="">{t('Please choose')}</option>
 						{#each variants as variant (variant.id)}
-							<option value={variant.id} disabled={!variant.complete}>{variant.name}{variant.complete ? '' : ' (Werte fehlen)'}</option>
+							<option value={variant.id} disabled={!variant.complete}>{variant.complete ? variant.name : t('{name} (values missing)', { name: variant.name })}</option>
 						{/each}
 					</select>
 				</label>
 			{/if}
 			<label class="grow">
-				<span class="label">Für wen oder welches Gerät</span>
-				<input type="text" bind:value={label} maxlength="100" placeholder="zum Beispiel: Erikas iPhone" aria-invalid={errors.label ? 'true' : undefined} />
+				<span class="label">{t('For whom or which device')}</span>
+				<input type="text" bind:value={label} maxlength="100" placeholder={t('for example: Alex’s iPhone')} aria-invalid={errors.label ? 'true' : undefined} />
 			</label>
 			<label>
-				<span class="label">Gültig für</span>
+				<span class="label">{t('Valid for')}</span>
 				<select bind:value={hours}>
 					{#each lifetimes as [value, text] (value)}<option {value}>{text}</option>{/each}
 				</select>
 			</label>
 			<label class="check once">
 				<input type="checkbox" bind:checked={singleUse} />
-				<span>nur ein Abruf</span>
+				<span>{t('single download only')}</span>
 			</label>
-			<button type="submit" class="primary" disabled={busy || !label.trim() || (hasVariants && variantId === '')}>Link anlegen</button>
+			<button type="submit" class="primary" disabled={busy || !label.trim() || (hasVariants && variantId === '')}>{t('Create link')}</button>
 		</form>
 		{#if errors.label}<p class="field-error" role="alert">{errors.label}</p>{/if}
 		{#if errors.variant_id}<p class="field-error" role="alert">{errors.variant_id}</p>{/if}
@@ -139,17 +139,16 @@
 
 	{#if created}
 		<div class="created">
-			<img src={`data:image/svg+xml;base64,${btoa(created.qr_svg)}`} alt="QR-Code mit der Adresse des Links" width="180" height="180" />
+			<img src={`data:image/svg+xml;base64,${btoa(created.qr_svg)}`} alt={t('QR code with the URL of the link')} width="180" height="180" />
 			<div>
-				<strong>Link „{created.link.label}“ ist angelegt.</strong>
+				<strong>{t('Link “{label}” has been created.', { label: created.link.label })}</strong>
 				<p class="muted">
-					Die Adresse wird nur jetzt angezeigt; gespeichert ist sie nicht. Mit der Kamera des iPhones scannen oder
-					kopieren und schicken.
+					{t('The URL is shown only now; it is not stored. Scan it with the iPhone camera, or copy and send it.')}
 				</p>
-				<input type="text" readonly value={created.url} onfocus={(e) => e.currentTarget.select()} aria-label="Adresse des Links" />
+				<input type="text" readonly value={created.url} onfocus={(e) => e.currentTarget.select()} aria-label={t('URL of the link')} />
 				<div class="row actions">
-					<button type="button" onclick={copy}>{copied ? 'Kopiert' : 'Adresse kopieren'}</button>
-					<button type="button" onclick={() => (created = null)}>Ausblenden</button>
+					<button type="button" onclick={copy}>{copied ? t('Copied') : t('Copy URL')}</button>
+					<button type="button" onclick={() => (created = null)}>{t('Hide')}</button>
 				</div>
 			</div>
 		</div>
@@ -159,21 +158,21 @@
 		<div class="table-wrap">
 			<table>
 				<thead>
-					<tr><th>Für</th><th>Stand</th><th>Gültig bis</th><th>Abrufe</th><th>Zuletzt geladen</th><th></th></tr>
+					<tr><th>{t('For')}</th><th>{t('Status')}</th><th>{t('Valid until')}</th><th>{t('Downloads')}</th><th>{t('Last downloaded')}</th><th></th></tr>
 				</thead>
 				<tbody>
 					{#each links as link (link.id)}
 						<tr>
-							<td>{link.label}{#if link.variant} <span class="muted">({link.variant})</span>{/if}{#if link.single_use} <span class="tag">einmalig</span>{/if}</td>
+							<td>{link.label}{#if link.variant} <span class="muted">({link.variant})</span>{/if}{#if link.single_use} <span class="tag">{t('single use')}</span>{/if}</td>
 							<td><span class={['tag', { ok: link.status === 'active' }]}>{statusText[link.status]}</span></td>
 							<td>{formatTime(link.expires_at)}</td>
 							<td>{link.use_count}</td>
 							<td>
-								{#if link.last_used_at}Version {link.last_version}, {formatTime(link.last_used_at)}{:else}–{/if}
+								{#if link.last_used_at}{t('Version {version}, {time}', { version: link.last_version ?? '–', time: formatTime(link.last_used_at) })}{:else}–{/if}
 							</td>
 							<td>
 								{#if link.status === 'active'}
-									<button class="danger" onclick={() => revoke(link)}>Widerrufen</button>
+									<button class="danger" onclick={() => revoke(link)}>{t('Revoke')}</button>
 								{/if}
 							</td>
 						</tr>
@@ -182,8 +181,7 @@
 			</table>
 		</div>
 		<p class="help">
-			Das Portal sieht, wann welche Version geladen wurde. Ob sie am Gerät installiert oder wieder gelöscht wurde,
-			erfährt es auf diesem Weg nicht.
+			{t('The portal sees when which version was downloaded. Whether it was installed on the device or deleted again, it cannot tell this way.')}
 		</p>
 	{/if}
 </section>

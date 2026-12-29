@@ -1,8 +1,8 @@
-//! Varianten: Platzhalter eines Profils und die Sätze von Werten, die dafür eingesetzt werden.
-//! Eine Variante ist zum Beispiel eine Person, ein Gerät oder ein Postfach.
+//! Variants: the placeholders of a profile and the sets of values filled in for them.
+//! A variant is, for example, a person, a device or a mailbox.
 //!
-//! Die Werte gehören nicht zu einer Version. Sie werden bei jeder Auslieferung in die fertige Datei
-//! eingesetzt und gelten deshalb sofort, ohne dass das Profil neu veröffentlicht wird.
+//! The values do not belong to a version. They are filled into the finished file on every delivery
+//! and therefore take effect immediately, without publishing the profile again.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,6 +20,7 @@ use sqlx::SqliteConnection;
 use crate::{
     AppState, audit,
     error::ApiError,
+    i18n::{t, tf},
     payloads::{FieldError, valid_variable},
     profiles::{self, ProfileDetail},
     session::CurrentUser,
@@ -37,10 +38,10 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Variable {
-    /// Name des Platzhalters, im Profil als `{{key}}`.
+    /// Name of the placeholder, written `{{key}}` in the profile.
     pub key: String,
     pub label: String,
-    /// Der Wert wird verschlüsselt gespeichert und nie wieder ausgegeben.
+    /// The value is stored encrypted and never returned again.
     #[serde(default)]
     pub secret: bool,
 }
@@ -50,9 +51,9 @@ pub struct VariantOut {
     pub id: i64,
     pub name: String,
     pub values: Map<String, Value>,
-    /// Namen der gespeicherten geheimen Werte.
+    /// Names of the stored secret values.
     pub secrets: Vec<String>,
-    /// Für jeden Platzhalter ist ein Wert da.
+    /// There is a value for every placeholder.
     pub complete: bool,
 }
 
@@ -69,7 +70,7 @@ pub(crate) async fn variables(
         .fetch_optional(&mut *conn)
         .await?;
     let (json,) = row.ok_or(ApiError::NotFound)?;
-    Ok(serde_json::from_str(&json).context("gespeicherte Platzhalter lesen")?)
+    Ok(serde_json::from_str(&json).context("reading the stored placeholders")?)
 }
 
 pub(crate) async fn list(
@@ -97,7 +98,7 @@ pub(crate) async fn list(
     let mut out = Vec::new();
     for (id, name, vals) in rows {
         let values: Map<String, Value> =
-            serde_json::from_str(&vals).context("gespeicherte Werte lesen")?;
+            serde_json::from_str(&vals).context("reading the stored values")?;
         let secrets = secrets.remove(&id).unwrap_or_default();
         let complete = variables.iter().all(|v| match v.secret {
             true => secrets.contains(&v.key),
@@ -114,8 +115,8 @@ pub(crate) async fn list(
     Ok(out)
 }
 
-/// Name und entschlüsselte Werte einer Variante, bereit zum Einsetzen.
-/// Fehlt ein Wert, gibt es einen Konflikt mit einer Meldung, die Variante und Platzhalter nennt.
+/// Name and decrypted values of a variant, ready to be filled in.
+/// A missing value is a conflict whose message names the variant and the placeholder.
 pub(crate) async fn values(
     state: &AppState,
     profile_id: i64,
@@ -131,7 +132,7 @@ pub(crate) async fn values(
             .await?;
     let (name, vals) = row.ok_or(ApiError::NotFound)?;
     let plain: Map<String, Value> =
-        serde_json::from_str(&vals).context("gespeicherte Werte lesen")?;
+        serde_json::from_str(&vals).context("reading the stored values")?;
     let sealed: Vec<(String, Vec<u8>)> =
         sqlx::query_as("SELECT key, sealed FROM variant_secrets WHERE variant_id = ?")
             .bind(variant_id)
@@ -148,7 +149,7 @@ pub(crate) async fn values(
                         .config
                         .master_key
                         .open(&secret_context(variant_id, &variable.key), &bytes)?;
-                    Some(String::from_utf8(opened).context("geheimer Wert ist kein UTF-8")?)
+                    Some(String::from_utf8(opened).context("secret value is not UTF-8")?)
                 }
                 None => None,
             }
@@ -163,9 +164,9 @@ pub(crate) async fn values(
                 out.insert(variable.key.clone(), value);
             }
             None => {
-                return Err(ApiError::Conflict(format!(
-                    "Für „{name}“ fehlt noch der Wert für „{}“.",
-                    variable.label
+                return Err(ApiError::Conflict(tf(
+                    "“{name}” still lacks the value for “{label}”.",
+                    &[("name", &name), ("label", &variable.label)],
                 )));
             }
         }
@@ -185,7 +186,7 @@ struct VariablesInput {
     variables: Vec<Variable>,
 }
 
-/// Legt fest, welche Platzhalter das Profil kennt. Werte zu entfernten Platzhaltern werden gelöscht.
+/// Defines the placeholders of the profile. Values of removed placeholders are deleted.
 async fn set_variables(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -193,7 +194,7 @@ async fn set_variables(
     Json(input): Json<VariablesInput>,
 ) -> Result<Json<ProfileDetail>, ApiError> {
     if input.variables.len() > 20 {
-        return Err(problem("variables", "Höchstens 20 Platzhalter."));
+        return Err(problem("variables", t("At most 20 placeholders.")));
     }
     let mut seen = HashSet::new();
     let mut clean = Vec::new();
@@ -203,16 +204,16 @@ async fn set_variables(
         if !valid_variable(&key) {
             return Err(problem(
                 format!("variables.{i}.key"),
-                "Nur Kleinbuchstaben, Ziffern und Unterstrich, höchstens 30 Zeichen.",
+                t("Only lowercase letters, digits and underscores, at most 30 characters."),
             ));
         }
         if !seen.insert(key.clone()) {
-            return Err(problem(format!("variables.{i}.key"), "Gibt es schon."));
+            return Err(problem(format!("variables.{i}.key"), t("Already exists.")));
         }
         if label.is_empty() || label.chars().count() > 60 {
             return Err(problem(
                 format!("variables.{i}.label"),
-                "Zwischen 1 und 60 Zeichen.",
+                t("Between 1 and 60 characters."),
             ));
         }
         clean.push(Variable {
@@ -224,7 +225,7 @@ async fn set_variables(
 
     let mut tx = state.db.begin().await?;
     let before = variables(&mut tx, id).await?;
-    // Ein Wert bleibt nur, wenn es den Platzhalter weiter gibt und er nicht zwischen geheim und offen wechselt.
+    // A value survives only if its placeholder still exists and does not switch between secret and plain.
     let kept = |key: &str, secret: bool| clean.iter().any(|v| v.key == key && v.secret == secret);
     let rows: Vec<(i64, String)> =
         sqlx::query_as("SELECT id, vals FROM variants WHERE profile_id = ?")
@@ -233,7 +234,7 @@ async fn set_variables(
             .await?;
     for (variant_id, vals) in rows {
         let mut values: Map<String, Value> =
-            serde_json::from_str(&vals).context("gespeicherte Werte lesen")?;
+            serde_json::from_str(&vals).context("reading the stored values")?;
         values.retain(|key, _| kept(key, false));
         sqlx::query("UPDATE variants SET vals = ? WHERE id = ?")
             .bind(Value::Object(values).to_string())
@@ -251,7 +252,7 @@ async fn set_variables(
         .await?;
     }
     sqlx::query("UPDATE profiles SET variables = ?, updated_at = ? WHERE id = ?")
-        .bind(serde_json::to_string(&clean).context("Platzhalter speichern")?)
+        .bind(serde_json::to_string(&clean).context("storing the placeholders")?)
         .bind(crate::db::now())
         .bind(id)
         .execute(&mut *tx)
@@ -261,8 +262,8 @@ async fn set_variables(
     let detail = profiles::read_detail(&state.db, id).await?;
     let names: Vec<&str> = clean.iter().map(|v| v.key.as_str()).collect();
     let text = match names.is_empty() {
-        true => "Platzhalter entfernt".to_owned(),
-        false => format!("Platzhalter festgelegt: {}", names.join(", ")),
+        true => t("Placeholders removed").to_owned(),
+        false => tf("Placeholders set: {names}", &[("names", &names.join(", "))]),
     };
     audit::record(
         &state.db,
@@ -279,7 +280,7 @@ struct VariantInput {
     name: String,
     #[serde(default)]
     values: Map<String, Value>,
-    /// Je geheimem Platzhalter der neue Wert, `null` zum Löschen; fehlt er, bleibt der gespeicherte.
+    /// Per secret placeholder the new value, `null` to delete; if absent, the stored one stays.
     #[serde(default)]
     secrets: Map<String, Value>,
 }
@@ -288,18 +289,18 @@ fn clean_value(key: &str, value: &Value) -> Result<Option<String>, ApiError> {
     let text = match value {
         Value::Null => return Ok(None),
         Value::String(s) => s,
-        _ => return Err(problem(key, "Text erwartet.")),
+        _ => return Err(problem(key, t("Text expected."))),
     };
     if text.is_empty() {
         return Ok(None);
     }
     if text.chars().count() > 2000 {
-        return Err(problem(key, "Höchstens 2000 Zeichen."));
+        return Err(problem(key, t("At most 2000 characters.")));
     }
     Ok(Some(text.clone()))
 }
 
-/// Speichert die Werte einer Variante. Unbekannte Schlüssel werden verworfen.
+/// Stores the values of a variant. Unknown keys are dropped.
 async fn write(
     conn: &mut SqliteConnection,
     state: &AppState,
@@ -309,7 +310,7 @@ async fn write(
 ) -> Result<(i64, String), ApiError> {
     let name = input.name.trim().to_owned();
     if name.is_empty() || name.chars().count() > 60 {
-        return Err(problem("name", "Zwischen 1 und 60 Zeichen."));
+        return Err(problem("name", t("Between 1 and 60 characters.")));
     }
     let variables = variables(conn, profile_id).await?;
     let mut plain = Map::new();
@@ -318,7 +319,10 @@ async fn write(
             let value = clean_value(&v.key, value)?.map(|s| s.trim().to_owned());
             if let Some(value) = value.filter(|s| !s.is_empty()) {
                 if value.chars().any(char::is_control) {
-                    return Err(problem(&v.key, "Enthält unzulässige Steuerzeichen."));
+                    return Err(problem(
+                        &v.key,
+                        t("Contains control characters, which are not allowed."),
+                    ));
                 }
                 plain.insert(v.key.clone(), Value::String(value));
             }
@@ -326,9 +330,10 @@ async fn write(
     }
     let vals = Value::Object(plain).to_string();
     let taken = |e: sqlx::Error| match &e {
-        sqlx::Error::Database(db) if db.is_unique_violation() => {
-            problem("name", "Diese Variante gibt es in diesem Profil schon.")
-        }
+        sqlx::Error::Database(db) if db.is_unique_violation() => problem(
+            "name",
+            t("This profile already has a variant with this name."),
+        ),
         _ => ApiError::from(e),
     };
     let id = match variant_id {
@@ -373,7 +378,7 @@ async fn write(
                     .execute(&mut *conn)
                     .await?;
             }
-            // Ein leeres Feld im Formular heißt „nicht ändern“.
+            // An empty field in the form means “do not change”.
             (false, None) => {}
             (false, Some(text)) => {
                 let sealed = state
@@ -409,7 +414,7 @@ async fn create(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Variante angelegt: {name}"),
+        &tf("Variant created: {name}", &[("name", &name)]),
     )
     .await;
     Ok((StatusCode::CREATED, Json(detail)))
@@ -425,26 +430,29 @@ async fn update(
     let (_, name) = write(&mut tx, &state, id, Some(variant_id), &input).await?;
     tx.commit().await?;
     let detail = profiles::read_detail(&state.db, id).await?;
-    // Ob ein geheimer Wert dabei war, steht im Eintrag; der Wert nie.
-    let secrets = match input
+    // The entry says whether a secret value was among them; never the value itself.
+    let text = match input
         .secrets
         .values()
         .any(|v| v.as_str().is_some_and(|s| !s.is_empty()))
     {
-        true => " (geheimer Wert neu gesetzt)",
-        false => "",
+        true => tf(
+            "Values of the variant changed: {name} (secret value set anew)",
+            &[("name", &name)],
+        ),
+        false => tf("Values of the variant changed: {name}", &[("name", &name)]),
     };
     audit::record(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Werte der Variante geändert: {name}{secrets}"),
+        &text,
     )
     .await;
     Ok(Json(detail))
 }
 
-/// Entfernt eine Variante samt ihren Werten und ihren Download-Links.
+/// Removes a variant together with its values and its download links.
 async fn remove(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -462,7 +470,7 @@ async fn remove(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Variante entfernt: {name}"),
+        &tf("Variant removed: {name}", &[("name", &name)]),
     )
     .await;
     Ok(Json(detail))

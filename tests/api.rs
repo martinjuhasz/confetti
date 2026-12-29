@@ -1,4 +1,4 @@
-//! Prüft Sitzungen, Rollen und den Herkunftsschutz über die echte Router-Kette.
+//! Checks sessions, sign-in and the same-origin protection through the real router chain.
 
 use axum::{
     Router,
@@ -24,7 +24,7 @@ async fn setup() -> (Router, SqlitePool) {
         public_url: parse_public_url(ORIGIN).unwrap(),
         master_key: MasterKey::random(),
         oidc: OidcConfig {
-            // Port 1 nimmt keine Verbindungen an: der Anbieter ist in diesen Tests "nicht erreichbar".
+            // Port 1 accepts no connections: the provider is "unreachable" in these tests.
             issuer: "http://127.0.0.1:1".into(),
             client_id: "mopo".into(),
             client_secret: None,
@@ -37,7 +37,7 @@ async fn setup() -> (Router, SqlitePool) {
     (app(AppState::new(config, pool.clone()).unwrap()), pool)
 }
 
-/// Legt einen Nutzer mit Sitzung an und liefert den Cookie-Header.
+/// Creates a user with a session and returns the cookie header.
 async fn login_as(pool: &SqlitePool, subject: &str) -> String {
     let user = users::upsert_on_login(pool, subject, subject, None)
         .await
@@ -66,7 +66,7 @@ fn get(path: &str, cookie: Option<&str>) -> Request<Body> {
 }
 
 #[tokio::test]
-async fn healthz_antwortet_mit_schutz_headern() {
+async fn healthz_answers_with_security_headers() {
     let (app, _) = setup().await;
     let (status, headers, body) = send(&app, get("/healthz", None)).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "ok"));
@@ -75,36 +75,36 @@ async fn healthz_antwortet_mit_schutz_headern() {
 }
 
 #[tokio::test]
-async fn ohne_sitzung_401() {
+async fn without_session_401() {
     let (app, _) = setup().await;
     for path in ["/api/me", "/api/profiles", "/api/audit"] {
         let (status, _, body) = send(&app, get(path, None)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         assert!(body.contains("unauthorized"));
     }
-    let (status, _, _) = send(&app, get("/api/me", Some("mopo_session=erfunden"))).await;
+    let (status, _, _) = send(&app, get("/api/me", Some("mopo_session=invented"))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn me_liefert_den_nutzer() {
+async fn me_returns_the_user() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna").await;
+    let cookie = login_as(&pool, "alex").await;
     let (status, _, body) = send(&app, get("/api/me", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
     let json: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(json["name"].as_str(), Some("anna"));
-    assert!(json.get("role").is_none(), "Rollen gibt es nicht mehr");
+    assert_eq!(json["name"].as_str(), Some("alex"));
+    assert!(json.get("role").is_none(), "roles no longer exist");
     assert!(
         json.get("subject").is_none(),
-        "die Kennung des Anbieters bleibt intern"
+        "the provider's subject stays internal"
     );
 }
 
 #[tokio::test]
-async fn abgelaufene_sitzung_gilt_nicht() {
+async fn expired_session_is_not_valid() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna").await;
+    let cookie = login_as(&pool, "alex").await;
     sqlx::query("UPDATE sessions SET expires_at = ?")
         .bind(db::now() - 1)
         .execute(&pool)
@@ -114,11 +114,11 @@ async fn abgelaufene_sitzung_gilt_nicht() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// Die frühere Nutzerliste und alles für Leser gibt es nicht mehr.
+/// The former user list and everything for readers no longer exist.
 #[tokio::test]
-async fn schnittstellen_fuer_leser_sind_weg() {
+async fn reader_endpoints_are_gone() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna").await;
+    let cookie = login_as(&pool, "alex").await;
     for path in [
         "/api/users",
         "/api/shared",
@@ -131,9 +131,9 @@ async fn schnittstellen_fuer_leser_sind_weg() {
 }
 
 #[tokio::test]
-async fn abmelden_beendet_die_sitzung() {
+async fn logout_ends_the_session() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna").await;
+    let cookie = login_as(&pool, "alex").await;
     let logout = Request::post("/auth/logout")
         .header(header::COOKIE, &cookie)
         .header(header::ORIGIN, ORIGIN)
@@ -152,9 +152,9 @@ async fn abmelden_beendet_die_sitzung() {
 }
 
 #[tokio::test]
-async fn aendernde_anfragen_von_fremder_seite_abgelehnt() {
+async fn state_changing_requests_from_other_sites_are_rejected() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna").await;
+    let cookie = login_as(&pool, "alex").await;
     let post = |name: &'static str, value: &'static str| {
         Request::post("/auth/logout")
             .header(header::COOKIE, &cookie)
@@ -162,17 +162,17 @@ async fn aendernde_anfragen_von_fremder_seite_abgelehnt() {
             .body(Body::empty())
             .unwrap()
     };
-    let (status, _, _) = send(&app, post("origin", "https://boese.example")).await;
+    let (status, _, _) = send(&app, post("origin", "https://evil.example")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _, _) = send(&app, post("sec-fetch-site", "cross-site")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // Die Sitzung hat beide Versuche überlebt.
+    // The session survived both attempts.
     let (status, _, _) = send(&app, get("/api/me", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
 }
 
 #[tokio::test]
-async fn callback_ohne_laufende_anmeldung_legt_keine_sitzung_an() {
+async fn callback_without_pending_login_creates_no_session() {
     let (app, pool) = setup().await;
     let request = Request::get("/auth/callback?code=abc&state=xyz")
         .header(header::COOKIE, "mopo_login=xyz")
@@ -180,10 +180,10 @@ async fn callback_ohne_laufende_anmeldung_legt_keine_sitzung_an() {
         .unwrap();
     let (status, headers, _) = send(&app, request).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(headers[header::LOCATION], "/?fehler=anmeldung");
-    // Ohne passendes Cookie ebenso.
+    assert_eq!(headers[header::LOCATION], "/?error=login");
+    // Likewise without a matching cookie.
     let (_, headers, _) = send(&app, get("/auth/callback?code=abc&state=xyz", None)).await;
-    assert_eq!(headers[header::LOCATION], "/?fehler=anmeldung");
+    assert_eq!(headers[header::LOCATION], "/?error=login");
     let (sessions,): (i64,) = sqlx::query_as("SELECT count(*) FROM sessions")
         .fetch_one(&pool)
         .await
@@ -192,24 +192,24 @@ async fn callback_ohne_laufende_anmeldung_legt_keine_sitzung_an() {
 }
 
 #[tokio::test]
-async fn anmeldung_bei_fehlendem_anbieter_endet_mit_hinweis() {
+async fn login_with_unreachable_provider_ends_with_a_notice() {
     let (app, _) = setup().await;
     let (status, headers, _) = send(&app, get("/auth/login", None)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(headers[header::LOCATION], "/?fehler=anbieter");
+    assert_eq!(headers[header::LOCATION], "/?error=provider");
 }
 
 #[tokio::test]
-async fn unbekannte_api_pfade_sind_404_und_keine_oberflaeche() {
+async fn unknown_api_paths_are_404_and_not_the_interface() {
     let (app, _) = setup().await;
-    let (status, _, body) = send(&app, get("/api/gibt-es-nicht", None)).await;
+    let (status, _, body) = send(&app, get("/api/does-not-exist", None)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body.contains("not_found"));
 }
 
-/// Die Umstellung auf „nur Admins“ darf keinem früheren Leser eine Admin-Sitzung hinterlassen.
+/// The switch to "admins only" must not leave a former reader with an admin session.
 #[tokio::test]
-async fn umstellung_entfernt_leser_samt_sitzungen() {
+async fn migration_removes_readers_and_their_sessions() {
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")
@@ -223,7 +223,7 @@ async fn umstellung_entfernt_leser_samt_sitzungen() {
         include_str!("../migrations/0004_profile_options.sql"),
         include_str!("../migrations/0005_variants.sql"),
         "INSERT INTO users (id, subject, name, role, created_at, last_login_at) VALUES
-            (1, 'a', 'Chefin', 'admin', 0, 0), (2, 'l', 'Leser', 'reader', 0, 0);
+            (1, 'a', 'Boss', 'admin', 0, 0), (2, 'l', 'Reader', 'reader', 0, 0);
          INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
             ('ha', 1, 0, 9999999999), ('hl', 2, 0, 9999999999);
          INSERT INTO profiles (id, name, identifier, uuid, created_at, updated_at) VALUES (1, 'P', 'i', 'u', 0, 0);
@@ -236,10 +236,21 @@ async fn umstellung_entfernt_leser_samt_sitzungen() {
         .fetch_all(&pool)
         .await
         .unwrap();
-    assert_eq!(users, [("Chefin".to_owned(),)]);
+    assert_eq!(users, [("Boss".to_owned(),)]);
     let sessions: Vec<(String,)> = sqlx::query_as("SELECT token_hash FROM sessions")
         .fetch_all(&pool)
         .await
         .unwrap();
     assert_eq!(sessions, [("ha".to_owned(),)]);
+}
+
+/// The interface asks for language and version before anyone is signed in.
+#[tokio::test]
+async fn meta_is_public_and_names_language_and_version() {
+    let (app, _) = setup().await;
+    let (status, _, body) = send(&app, get("/api/meta", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["lang"], "en");
+    assert!(!json["version"].as_str().unwrap().is_empty());
 }

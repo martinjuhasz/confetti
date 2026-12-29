@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { ApiError, send, type Profile, type Variable, type Variant } from '#lib';
+	import { t } from '#lib/i18n.js';
 
 	interface Props {
 		profile: Profile;
-		/** Nach jeder Änderung: Stand neu laden. */
+		/** After every change: reload the state. */
 		onchange: () => Promise<void>;
 	}
 	let { profile, onchange }: Props = $props();
@@ -23,14 +24,14 @@
 			return true;
 		} catch (e) {
 			if (e instanceof ApiError && e.fields.length) errors = Object.fromEntries(e.fields.map((f) => [f.field, f.message]));
-			failure = e instanceof Error ? e.message : 'Das hat nicht geklappt.';
+			failure = e instanceof Error ? e.message : t('That did not work.');
 			return false;
 		} finally {
 			busy = false;
 		}
 	}
 
-	// Platzhalter
+	// Placeholders
 	let editingVariables = $state(false);
 	let draft = $state<Variable[]>([]);
 	function editVariables() {
@@ -46,14 +47,18 @@
 		if (
 			removed.length &&
 			profile.variants.length &&
-			!confirm(`Mit ${removed.map((v) => `{{${v.key}}}`).join(', ')} verschwinden auch die Werte aller Varianten dafür. Fortfahren?`)
+			!confirm(
+				t('Removing {placeholders} also removes the values of all variants for it. Continue?', {
+					placeholders: removed.map((v) => `{{${v.key}}}`).join(', ')
+				})
+			)
 		)
 			return;
 		if (await run(() => send('PUT', `${base}/variables`, { variables: draft }))) editingVariables = false;
 	}
 
-	// Varianten
-	/** `0`: neue Variante; sonst die ID der bearbeiteten; `null`: kein Formular offen. */
+	// Variants
+	/** `0`: new variant; otherwise the ID of the one being edited; `null`: no form open. */
 	let editing = $state<number | null>(null);
 	let name = $state('');
 	let values = $state<Record<string, string>>({});
@@ -69,7 +74,7 @@
 	const current = $derived(profile.variants.find((v) => v.id === editing));
 	async function saveVariant(event: SubmitEvent) {
 		event.preventDefault();
-		// Leer gelassene geheime Werte bleiben, wie sie sind.
+		// Secret values left empty stay as they are.
 		const changed = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value !== ''));
 		const body = { name, values, secrets: changed };
 		const done = await run(() =>
@@ -78,16 +83,16 @@
 		if (done) editing = null;
 	}
 	const remove = (variant: Variant) =>
-		confirm(`„${variant.name}“ entfernen? Die Links dieser Variante funktionieren danach nicht mehr.`) &&
+		confirm(t('Remove “{name}”? The links of this variant will stop working afterwards.', { name: variant.name })) &&
 		run(() => send('DELETE', `${base}/variants/${variant.id}`));
 </script>
 
 <section class="card">
-	<h2>Varianten</h2>
+	<h2>{t('Variants')}</h2>
 	<p class="muted">
-		Ein Profil in mehreren Ausprägungen, zum Beispiel je Person oder Gerät: Lege Platzhalter fest, schreibe sie
-		als <code>{'{{name}}'}</code> in die Felder der Inhalte und gib jeder Variante ihre Werte. Jeder Link gehört dann
-		zu einer Variante.
+		{t('One profile in several forms, for example per person or device: define placeholders, write them into the fields of the payloads and give each variant its values. Every link then belongs to a variant.')}
+		{t('A placeholder is written like this:')}
+		<code>{'{{name}}'}</code>
 	</p>
 
 	{#if failure}<p class="error" role="alert">{failure}</p>{/if}
@@ -97,11 +102,11 @@
 			{#each draft as variable, i (i)}
 				<div class="row variable">
 					<label>
-						<span class="label">Platzhalter</span>
+						<span class="label">{t('Placeholder')}</span>
 						<input
 							type="text"
 							bind:value={variable.key}
-							placeholder="benutzer"
+							placeholder={t('user')}
 							maxlength="30"
 							autocapitalize="none"
 							spellcheck="false"
@@ -109,43 +114,42 @@
 						/>
 					</label>
 					<label class="grow">
-						<span class="label">Bezeichnung</span>
-						<input type="text" bind:value={variable.label} placeholder="Benutzername" maxlength="60" aria-invalid={errors[`variables.${i}.label`] ? 'true' : undefined} />
+						<span class="label">{t('Label')}</span>
+						<input type="text" bind:value={variable.label} placeholder={t('User name')} maxlength="60" aria-invalid={errors[`variables.${i}.label`] ? 'true' : undefined} />
 					</label>
 					<label class="check">
 						<input type="checkbox" bind:checked={variable.secret} />
-						<span>geheim</span>
+						<span>{t('secret')}</span>
 					</label>
-					<button type="button" onclick={() => draft.splice(i, 1)}>Entfernen</button>
+					<button type="button" onclick={() => draft.splice(i, 1)}>{t('Remove')}</button>
 				</div>
 				{#each [errors[`variables.${i}.key`], errors[`variables.${i}.label`]] as problem, n (n)}
 					{#if problem}<p class="field-error" role="alert">{problem}</p>{/if}
 				{/each}
 			{/each}
 			<p class="help">
-				Der Platzhalter besteht aus Kleinbuchstaben, Ziffern und Unterstrich. Geheime Werte werden verschlüsselt
-				gespeichert und nie wieder angezeigt.
+				{t('The placeholder consists of lowercase letters, digits and underscores. Secret values are stored encrypted and never shown again.')}
 			</p>
 			<div class="row">
 				<button type="button" onclick={() => draft.push({ key: '', label: '', secret: false })} disabled={draft.length >= 20}>
-					Weiterer Platzhalter
+					{t('Another placeholder')}
 				</button>
-				<button type="submit" class="primary" disabled={busy}>Speichern</button>
-				<button type="button" onclick={() => (editingVariables = false)} disabled={busy}>Abbrechen</button>
+				<button type="submit" class="primary" disabled={busy}>{t('Save')}</button>
+				<button type="button" onclick={() => (editingVariables = false)} disabled={busy}>{t('Cancel')}</button>
 			</div>
 		</form>
 	{:else}
 		<div class="row between">
 			<p class="placeholders">
 				{#if profile.variables.length === 0}
-					<span class="muted">Keine Platzhalter: Es gibt das Profil nur in einer Form.</span>
+					<span class="muted">{t('No placeholders: the profile exists in one form only.')}</span>
 				{:else}
 					{#each profile.variables as variable (variable.key)}
-						<span class="tag"><code>{`{{${variable.key}}}`}</code> {variable.label}{variable.secret ? ', geheim' : ''}</span>{' '}
+						<span class="tag"><code>{`{{${variable.key}}}`}</code> {variable.secret ? t('{label}, secret', { label: variable.label }) : variable.label}</span>{' '}
 					{/each}
 				{/if}
 			</p>
-			<button onclick={editVariables}>Platzhalter {profile.variables.length ? 'ändern' : 'festlegen'}</button>
+			<button onclick={editVariables}>{profile.variables.length ? t('Change placeholders') : t('Define placeholders')}</button>
 		</div>
 	{/if}
 
@@ -154,21 +158,21 @@
 			<div class="table-wrap">
 				<table>
 					<thead>
-						<tr><th>Variante</th>{#each profile.variables as variable (variable.key)}<th>{variable.label}</th>{/each}<th></th></tr>
+						<tr><th>{t('Variant')}</th>{#each profile.variables as variable (variable.key)}<th>{variable.label}</th>{/each}<th></th></tr>
 					</thead>
 					<tbody>
 						{#each profile.variants as variant (variant.id)}
 							<tr>
-								<td>{variant.name}{#if !variant.complete} <span class="tag warn">Werte fehlen</span>{/if}</td>
+								<td>{variant.name}{#if !variant.complete} <span class="tag warn">{t('values missing')}</span>{/if}</td>
 								{#each profile.variables as variable (variable.key)}
 									<td>
-										{#if variable.secret}{variant.secrets.includes(variable.key) ? 'gespeichert' : '–'}{:else}{variant.values[variable.key] ??
+										{#if variable.secret}{variant.secrets.includes(variable.key) ? t('stored') : '–'}{:else}{variant.values[variable.key] ??
 												'–'}{/if}
 									</td>
 								{/each}
 								<td class="row">
-									<button onclick={() => edit(variant)}>Bearbeiten</button>
-									<button class="danger" onclick={() => remove(variant)}>Entfernen</button>
+									<button onclick={() => edit(variant)}>{t('Edit')}</button>
+									<button class="danger" onclick={() => remove(variant)}>{t('Remove')}</button>
 								</td>
 							</tr>
 						{/each}
@@ -179,9 +183,9 @@
 
 		{#if editing !== null}
 			<form class="variant" onsubmit={saveVariant}>
-				<h3>{current ? `${current.name} bearbeiten` : 'Neue Variante'}</h3>
+				<h3>{current ? t('Edit {name}', { name: current.name }) : t('New variant')}</h3>
 				<label class="field">
-					<span class="label">Name&nbsp;*</span>
+					<span class="label">{t('Name')}&nbsp;*</span>
 					<input type="text" bind:value={name} maxlength="60" required aria-invalid={errors.name ? 'true' : undefined} />
 					{#if errors.name}<span class="field-error" role="alert">{errors.name}</span>{/if}
 				</label>
@@ -193,7 +197,7 @@
 								type="password"
 								autocomplete="new-password"
 								bind:value={secrets[variable.key]}
-								placeholder={current?.secrets.includes(variable.key) ? 'gespeichert – leer lassen, um es zu behalten' : ''}
+								placeholder={current?.secrets.includes(variable.key) ? t('stored – leave empty to keep it') : ''}
 								aria-invalid={errors[variable.key] ? 'true' : undefined}
 							/>
 						{:else}
@@ -203,16 +207,15 @@
 					</label>
 				{/each}
 				<div class="row">
-					<button type="submit" class="primary" disabled={busy || !name.trim()}>{current ? 'Speichern' : 'Anlegen'}</button>
-					<button type="button" onclick={() => (editing = null)} disabled={busy}>Abbrechen</button>
+					<button type="submit" class="primary" disabled={busy || !name.trim()}>{current ? t('Save') : t('Create')}</button>
+					<button type="button" onclick={() => (editing = null)} disabled={busy}>{t('Cancel')}</button>
 				</div>
 			</form>
 		{:else}
-			<button onclick={() => edit()}>Variante hinzufügen</button>
+			<button onclick={() => edit()}>{t('Add variant')}</button>
 		{/if}
 		<p class="help">
-			Werte gelten sofort, auch für schon veröffentlichte Versionen und laufende Links; eine neue Version braucht
-			es dafür nicht. Am Gerät kommt die Änderung an, sobald das Profil erneut geladen wird.
+			{t('Values take effect immediately, also for versions already published and links in use; no new version is needed for that. The change reaches the device as soon as the profile is downloaded again.')}
 		</p>
 	{/if}
 </section>

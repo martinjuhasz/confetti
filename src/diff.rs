@@ -1,5 +1,5 @@
-//! Vergleich zweier Stände eines Profils: was sich zwischen zwei Versionen oder seit der letzten
-//! Version im Entwurf geändert hat. Passwörter erscheinen nie, nur dass sie sich geändert haben.
+//! Comparison of two states of a profile: what changed between two versions, or in the draft since
+//! the latest version. Passwords never appear, only the fact that they changed.
 
 use std::collections::HashMap;
 
@@ -15,9 +15,10 @@ use serde_json::Value;
 use crate::{
     AppState,
     error::ApiError,
+    i18n::{self, t, tf},
     payloads::{self, Field, Input, Kind},
     profiles,
-    render::{PayloadData, Snapshot, german_date},
+    render::{PayloadData, Snapshot},
     session::CurrentUser,
 };
 
@@ -35,7 +36,7 @@ pub struct Line {
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Change {
     pub title: String,
-    /// `added`, `removed` oder `changed`.
+    /// `added`, `removed` or `changed`.
     pub change: &'static str,
     pub lines: Vec<Line>,
 }
@@ -46,27 +47,27 @@ fn title(payload: &PayloadData) -> String {
         .unwrap_or_else(|| payload.kind.clone())
 }
 
-/// Ein Feldwert, wie ihn ein Mensch liest.
+/// A field value the way a person reads it.
 fn display(field: &Field, value: Option<&Value>, snapshot: &Snapshot) -> Option<String> {
     let value = value?;
     Some(match (&field.input, value) {
-        (_, Value::Bool(true)) => "Ja".into(),
-        (_, Value::Bool(false)) => "Nein".into(),
+        (_, Value::Bool(true)) => t("Yes").into(),
+        (_, Value::Bool(false)) => t("No").into(),
         (Input::Select { options }, Value::String(s)) => options
             .iter()
             .find(|(v, _)| v == s)
-            .map(|(_, label)| (*label).to_owned())
+            .map(|(_, label)| t(label).to_owned())
             .unwrap_or_else(|| s.clone()),
         (Input::Ref { .. }, Value::String(uuid)) => snapshot
             .payloads
             .iter()
             .find(|p| &p.uuid == uuid)
             .map(title)
-            .unwrap_or_else(|| "(fehlt)".into()),
+            .unwrap_or_else(|| t("(missing)").into()),
         (Input::File { .. }, Value::Object(file)) => file
             .get("name")
             .and_then(Value::as_str)
-            .unwrap_or("Datei")
+            .unwrap_or_else(|| t("File"))
             .to_owned(),
         (_, Value::Array(items)) => items
             .iter()
@@ -101,18 +102,18 @@ fn payload_lines(
             };
             let (had, old_mark) = state(old);
             let (has, new_mark) = state(new);
-            let word = |present: bool| present.then(|| "gespeichert".to_owned());
+            let word = |present: bool| present.then(|| t("stored").to_owned());
             if had != has {
                 lines.push(Line {
-                    label: field.label.into(),
+                    label: t(field.label).into(),
                     before: word(had),
                     after: word(has),
                 });
             } else if had && old_mark.is_some() && new_mark.is_some() && old_mark != new_mark {
                 lines.push(Line {
-                    label: field.label.into(),
-                    before: Some("gespeichert".into()),
-                    after: Some("geändert".into()),
+                    label: t(field.label).into(),
+                    before: Some(t("stored").into()),
+                    after: Some(t("changed").into()),
                 });
             }
             continue;
@@ -127,19 +128,19 @@ fn payload_lines(
             side.and_then(|(p, s)| display(field, p.fields.get(field.key), s))
         };
         let (before, mut after) = (shown(old), shown(new));
-        // Gleicher Dateiname, anderer Inhalt.
+        // Same file name, different content.
         if before == after && before.is_some() {
-            after = after.map(|a| format!("{a} (neuer Inhalt)"));
+            after = after.map(|a| tf("{name} (new content)", &[("name", &a)]));
         }
         if before != after {
             lines.push(Line {
-                label: field.label.into(),
+                label: t(field.label).into(),
                 before,
                 after,
             });
         }
     }
-    // Die Art eines rohen Payloads steht nicht im Formular.
+    // The type of a raw payload is not part of the form.
     if kind.id == "raw" {
         let payload_type = |side: Option<(&PayloadData, &Snapshot)>| {
             side.and_then(|(p, _)| p.fields.get("payload_type"))
@@ -157,35 +158,35 @@ fn payload_lines(
     lines
 }
 
-/// Unterschiede von `old` zu `new`, in der Reihenfolge von `new`; Entferntes am Ende.
+/// Differences from `old` to `new`, in the order of `new`; removed payloads at the end.
 pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Change> {
     let mut changes = Vec::new();
 
     let day = |d: &Option<String>| {
         d.as_deref()
             .and_then(crate::render::day_to_unix)
-            .map(german_date)
+            .map(i18n::date)
     };
     let text = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     let general = [
-        ("Name", text(&old.name), text(&new.name)),
+        (t("Name"), text(&old.name), text(&new.name)),
         (
-            "Beschreibung",
+            t("Description"),
             text(&old.description),
             text(&new.description),
         ),
         (
-            "Organisation",
+            t("Organization"),
             text(&old.organization),
             text(&new.organization),
         ),
         (
-            "Hinweis vor der Installation",
+            t("Notice before installation"),
             text(&old.consent_text),
             text(&new.consent_text),
         ),
         (
-            "Von selbst entfernen am",
+            t("Remove automatically on"),
             day(&old.removal_date),
             day(&new.removal_date),
         ),
@@ -201,7 +202,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Change> {
         .collect();
     if !lines.is_empty() {
         changes.push(Change {
-            title: "Allgemein".into(),
+            title: t("General").into(),
             change: "changed",
             lines,
         });
@@ -245,9 +246,9 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Change> {
 
 #[derive(Debug, Deserialize)]
 struct CompareQuery {
-    /// Ältere Seite; ohne Angabe die Version vor `to`, beim Entwurf die neueste.
+    /// Older side; if omitted, the version before `to`, or the latest one for the draft.
     from: Option<i64>,
-    /// Neuere Seite; ohne Angabe der Entwurf.
+    /// Newer side; if omitted, the draft.
     to: Option<i64>,
 }
 
@@ -268,7 +269,7 @@ async fn compare(
             .fetch_optional(&mut *conn)
             .await?;
             let (json,) = row.ok_or(ApiError::NotFound)?;
-            Ok(serde_json::from_str(&json).context("gespeicherten Stand lesen")?)
+            Ok(serde_json::from_str(&json).context("reading the stored snapshot")?)
         };
 
     let new = match query.to {
@@ -294,7 +295,7 @@ async fn compare(
     };
     let changes = match from {
         Some(number) => diff(&version(&mut conn, number).await?, &new),
-        // Ohne ältere Seite ist alles neu.
+        // Without an older side everything is new.
         None => diff(
             &Snapshot {
                 payloads: Vec::new(),

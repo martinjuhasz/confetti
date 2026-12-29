@@ -5,19 +5,20 @@
 	import PayloadForm from '#lib/PayloadForm.svelte';
 	import LinksCard from '#lib/LinksCard.svelte';
 	import VariantsCard from '#lib/VariantsCard.svelte';
+	import { t } from '#lib/i18n.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const profile = $derived(data.profile);
 	const base = $derived(`/profiles/${profile?.id}`);
 	const kindOf = (id: string) => data.kinds.find((k) => k.id === id);
-	/** Arten nach Gruppe, in der Reihenfolge ihres ersten Auftretens. */
+	/** Kinds by group, in the order of their first appearance. */
 	const categories = $derived([...Map.groupBy(data.kinds, (k) => k.category)]);
 
 	let notice = $state('');
 	let failure = $state('');
 
-	/** Führt eine Änderung aus, lädt den Stand neu und zeigt Erfolg oder Fehler an. */
+	/** Performs a change, reloads the state and shows success or failure. */
 	async function act(work: () => Promise<unknown>, done = '') {
 		failure = '';
 		notice = '';
@@ -26,11 +27,11 @@
 			await invalidateAll();
 			notice = done;
 		} catch (e) {
-			failure = e instanceof Error ? e.message : 'Das hat nicht geklappt.';
+			failure = e instanceof Error ? e.message : t('That did not work.');
 		}
 	}
 
-	// Allgemeine Angaben
+	// General details
 	const meta = () => ({
 		name: profile?.name ?? '',
 		description: profile?.description ?? '',
@@ -39,8 +40,8 @@
 		consent_text: profile?.consent_text ?? ''
 	});
 	let form = $state(meta());
-	// Beim Wechsel auf ein anderes Profil (zum Beispiel nach dem Duplizieren) die Eingaben neu füllen.
-	// Nur die ID beobachten: Nach jeder Änderung kommt ein neues Objekt, das soll nichts zurücksetzen.
+	// When switching to another profile (for example after duplicating), refill the inputs.
+	// Watch only the ID: every change yields a new object, and that must not reset anything.
 	const profileId = $derived(profile?.id);
 	$effect(() => {
 		void profileId;
@@ -61,34 +62,34 @@
 			await send('PUT', base, form);
 			await invalidateAll();
 			form = meta();
-		}, 'Gespeichert.');
+		}, t('Saved.'));
 	};
 
-	// Inhalte
+	// Payloads
 	let editing = $state<number | null>(null);
 	let adding = $state('');
 	let newKind = $state('mail');
 
 	async function savePayload(body: PayloadBody, id?: number) {
-		// Fehler je Feld zeigt das Formular selbst an; deshalb hier nicht abfangen.
+		// The form shows per-field errors itself; so do not catch them here.
 		await (id === undefined ? send('POST', `${base}/payloads`, body) : send('PUT', `${base}/payloads/${id}`, body));
 		await invalidateAll();
 		editing = null;
 		adding = '';
 		failure = '';
-		notice = 'Gespeichert.';
+		notice = t('Saved.');
 	}
 	const removePayload = (id: number, title: string) =>
-		confirm(`„${title}“ aus dem Entwurf entfernen?`) && act(() => send('DELETE', `${base}/payloads/${id}`));
+		confirm(t('Remove “{title}” from the draft?', { title })) && act(() => send('DELETE', `${base}/payloads/${id}`));
 
-	// Veröffentlichen und Versionen
+	// Publishing and versions
 	let note = $state('');
 	const canPublish = $derived(!!profile && profile.payload_count > 0 && (profile.draft_dirty || profile.latest_version === null));
 	const publish = () =>
 		act(async () => {
 			await send('POST', `${base}/publish`, { note });
 			note = '';
-		}, 'Veröffentlicht.');
+		}, t('Published.'));
 
 	let preview = $state<{ title: string; xml: string } | null>(null);
 	const showPreview = (title: string, path: string) =>
@@ -96,23 +97,30 @@
 			preview = { title, xml: (await api<{ xml: string }>(path)).xml };
 		});
 
-	// Vergleich zweier Stände; ohne `to` der Entwurf gegen die neueste Version.
+	// Comparison of two states; without `to` the draft against the latest version.
 	let diff = $state<(Diff & { title: string }) | null>(null);
 	const showDiff = (to?: number) =>
 		act(async () => {
 			const result = await api<Diff>(`${base}/diff${to === undefined ? '' : `?to=${to}`}`);
-			const newer = to === undefined ? 'Entwurf' : `Version ${to}`;
-			diff = { ...result, title: result.from === null ? `${newer}: alles neu` : `${newer} gegenüber Version ${result.from}` };
+			const title =
+				result.from === null
+					? to === undefined
+						? t('Draft: everything new')
+						: t('Version {to}: everything new', { to })
+					: to === undefined
+						? t('Draft compared with version {from}', { from: result.from })
+						: t('Version {to} compared with version {from}', { to, from: result.from });
+			diff = { ...result, title };
 			preview = null;
 		});
-	const changeWord = { added: 'neu', removed: 'entfernt', changed: 'geändert' } as const;
+	const changeWord = { added: t('new'), removed: t('removed'), changed: t('changed') } as const;
 
-	// Laden je Variante, wenn das Profil Platzhalter hat.
+	// Download per variant if the profile has placeholders.
 	let chosen = $state<number | ''>('');
 	const hasVariants = $derived((profile?.variables.length ?? 0) > 0);
 	const downloadQuery = $derived(hasVariants && chosen !== '' ? `?variant=${chosen}` : '');
 
-	// Profil als Ganzes
+	// The profile as a whole
 	const duplicate = () =>
 		act(async () => {
 			const copy = await send<Profile>('POST', `${base}/duplicate`);
@@ -120,14 +128,14 @@
 		});
 	const setArchived = (archived: boolean) => act(() => send('POST', `${base}/archive`, { archived }));
 	const remove = () =>
-		confirm('Dieses Profil endgültig löschen?') &&
+		confirm(t('Delete this profile permanently?')) &&
 		act(async () => {
 			await send('DELETE', base);
 			await goto('/');
 		});
 </script>
 
-<p><a href="/">← Alle Profile</a></p>
+<p><a href="/">← {t('All profiles')}</a></p>
 
 {#if !profile}
 	<p class="card" role="alert">{data.problem}</p>
@@ -136,42 +144,44 @@
 	<div class="head">
 		<h1>{profile.name}</h1>
 		<span class={['tag', status.tone]}>{status.text}</span>
-		{#if profile.archived}<span class="tag">archiviert</span>{/if}
+		{#if profile.archived}<span class="tag">{t('archived')}</span>{/if}
 	</div>
 
 	{#if failure}<p class="card error" role="alert">{failure}</p>{/if}
 	{#if notice}<p class="muted" role="status">{notice}</p>{/if}
 
 	<section class="card">
-		<h2>Veröffentlichen</h2>
+		<h2>{t('Publish')}</h2>
 		<p class="muted">
 			{#if profile.payload_count === 0}
-				Füge zuerst mindestens einen Inhalt hinzu.
+				{t('Add at least one payload first.')}
 			{:else if profile.latest_version === null}
-				Der Entwurf wurde noch nie veröffentlicht. Erst eine Version lässt sich auf ein Gerät laden.
+				{t('The draft has never been published. Only a version can be downloaded to a device.')}
 			{:else if profile.draft_dirty}
-				Der Entwurf weicht von Version {profile.latest_version} ab. Veröffentlichen erzeugt Version
-				{profile.latest_version + 1}; sie ersetzt am Gerät die alte.
+				{t('The draft differs from version {current}. Publishing creates version {next}; it replaces the old one on the device.', {
+					current: profile.latest_version,
+					next: profile.latest_version + 1
+				})}
 			{:else}
-				Version {profile.latest_version} entspricht dem Entwurf.
+				{t('Version {version} matches the draft.', { version: profile.latest_version })}
 			{/if}
 		</p>
 		<div class="row">
-			<input class="note" type="text" bind:value={note} placeholder="Notiz zur Version (optional)" maxlength="500" disabled={!canPublish} />
-			<button class="primary" onclick={publish} disabled={!canPublish}>Veröffentlichen</button>
-			<button onclick={() => showPreview('Vorschau des Entwurfs', `${base}/preview`)} disabled={profile.payload_count === 0}>
-				Vorschau
+			<input class="note" type="text" bind:value={note} placeholder={t('Note on the version (optional)')} maxlength="500" disabled={!canPublish} />
+			<button class="primary" onclick={publish} disabled={!canPublish}>{t('Publish')}</button>
+			<button onclick={() => showPreview(t('Preview of the draft'), `${base}/preview`)} disabled={profile.payload_count === 0}>
+				{t('Preview')}
 			</button>
 			{#if profile.latest_version !== null && profile.draft_dirty}
-				<button onclick={() => showDiff()}>Was ist anders?</button>
+				<button onclick={() => showDiff()}>{t('What is different?')}</button>
 			{/if}
 		</div>
 	</section>
 
 	<section class="card">
-		<h2>Inhalte</h2>
+		<h2>{t('Payloads')}</h2>
 		{#if profile.payloads.length === 0 && !adding}
-			<p class="muted">Noch keine Inhalte.</p>
+			<p class="muted">{t('No payloads yet.')}</p>
 		{/if}
 		<ul class="payloads">
 			{#each profile.payloads as payload (payload.id)}
@@ -180,12 +190,12 @@
 					<div class="row between">
 						<span>
 							<strong>{payload.title}</strong>
-							{#if payload.secrets.length}<span class="tag">Passwort gespeichert</span>{/if}
+							{#if payload.secrets.length}<span class="tag">{t('Password stored')}</span>{/if}
 						</span>
 						{#if editing !== payload.id}
 							<span class="row">
-								<button onclick={() => ((editing = payload.id), (adding = ''))} disabled={!kind}>Bearbeiten</button>
-								<button class="danger" onclick={() => removePayload(payload.id, payload.title)}>Entfernen</button>
+								<button onclick={() => ((editing = payload.id), (adding = ''))} disabled={!kind}>{t('Edit')}</button>
+								<button class="danger" onclick={() => removePayload(payload.id, payload.title)}>{t('Remove')}</button>
 							</span>
 						{/if}
 					</div>
@@ -202,7 +212,7 @@
 			{const kind = $derived(kindOf(adding))}
 			{#if kind}
 				<div class="editor">
-					<h3 class="plain">{kind.label} hinzufügen</h3>
+					<h3 class="plain">{t('Add {kind}', { kind: kind.label })}</h3>
 					{#key adding}
 						<PayloadForm {kind} siblings={profile.payloads} variables={profile.variables} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
 					{/key}
@@ -210,7 +220,7 @@
 			{/if}
 		{:else}
 			<div class="row add">
-				<label for="new-kind">Hinzufügen:</label>
+				<label for="new-kind">{t('Add:')}</label>
 				<select id="new-kind" bind:value={newKind}>
 					{#each categories as [category, kinds] (category)}
 						<optgroup label={category}>
@@ -218,7 +228,7 @@
 						</optgroup>
 					{/each}
 				</select>
-				<button onclick={() => ((adding = newKind), (editing = null))}>Weiter</button>
+				<button onclick={() => ((adding = newKind), (editing = null))}>{t('Continue')}</button>
 			</div>
 		{/if}
 	</section>
@@ -226,21 +236,20 @@
 	<VariantsCard {profile} onchange={invalidateAll} />
 
 	<section class="card">
-		<h2>Versionen</h2>
+		<h2>{t('Versions')}</h2>
 		{#if profile.versions.length === 0}
-			<p class="muted">Noch keine Version veröffentlicht.</p>
+			<p class="muted">{t('No version published yet.')}</p>
 		{:else}
 			<p class="muted">
-				Die geladene Datei enthält die Passwörter im Klartext. Auf dem iPhone in Safari öffnen, dann in den
-				Einstellungen installieren.
+				{t('The downloaded file contains the passwords in plain text. Open it in Safari on the iPhone, then install it in Settings.')}
 			</p>
 			{#if hasVariants}
 				<label class="row choose">
-					<span>Laden als</span>
+					<span>{t('Download as')}</span>
 					<select bind:value={chosen}>
-						<option value="">Variante wählen</option>
+						<option value="">{t('Choose a variant')}</option>
 						{#each profile.variants as variant (variant.id)}
-							<option value={variant.id} disabled={!variant.complete}>{variant.name}{variant.complete ? '' : ' (Werte fehlen)'}</option>
+							<option value={variant.id} disabled={!variant.complete}>{variant.complete ? variant.name : t('{name} (values missing)', { name: variant.name })}</option>
 						{/each}
 					</select>
 				</label>
@@ -248,7 +257,7 @@
 			<div class="table-wrap">
 				<table>
 					<thead>
-						<tr><th>Version</th><th>Veröffentlicht</th><th>Von</th><th>Notiz</th><th></th></tr>
+						<tr><th>{t('Version')}</th><th>{t('Published')}</th><th>{t('By')}</th><th>{t('Note')}</th><th></th></tr>
 					</thead>
 					<tbody>
 						{#each profile.versions as version (version.number)}
@@ -259,14 +268,14 @@
 								<td>{version.note || '–'}</td>
 								<td class="row">
 									{#if hasVariants && chosen === ''}
-										<button disabled title="Erst oben eine Variante wählen">Laden</button>
+										<button disabled title={t('Choose a variant above first')}>{t('Download')}</button>
 									{:else}
-										<a class="btn" href={`/api${base}/versions/${version.number}/download${downloadQuery}`} download>Laden</a>
+										<a class="btn" href={`/api${base}/versions/${version.number}/download${downloadQuery}`} download>{t('Download')}</a>
 									{/if}
-									<button onclick={() => showPreview(`Vorschau von Version ${version.number}`, `${base}/versions/${version.number}/preview`)}>
-										Vorschau
-									</button>
-									<button onclick={() => showDiff(version.number)}>Änderungen</button>
+									<button onclick={() => showPreview(t('Preview of version {version}', { version: version.number }), `${base}/versions/${version.number}/preview`)}>
+				{t('Preview')}
+			</button>
+									<button onclick={() => showDiff(version.number)}>{t('Changes')}</button>
 								</td>
 							</tr>
 						{/each}
@@ -280,17 +289,17 @@
 		<section class="card">
 			<div class="row between">
 				<h2>{diff.title}</h2>
-				<button onclick={() => (diff = null)}>Schließen</button>
+				<button onclick={() => (diff = null)}>{t('Close')}</button>
 			</div>
 			{#if diff.changes.length === 0}
-				<p class="muted">Kein Unterschied.</p>
+				<p class="muted">{t('No difference.')}</p>
 			{/if}
 			{#each diff.changes as change (change.title + change.change)}
 				<h3 class="plain">{change.title} <span class={['tag', { ok: change.change === 'added', warn: change.change === 'removed' }]}>{changeWord[change.change]}</span></h3>
 				{#if change.lines.length}
 					<div class="table-wrap">
 						<table class="diff">
-							<thead><tr><th>Angabe</th><th>Vorher</th><th>Jetzt</th></tr></thead>
+							<thead><tr><th>{t('Field')}</th><th>{t('Before')}</th><th>{t('Now')}</th></tr></thead>
 							<tbody>
 								{#each change.lines as line (line.label)}
 									<tr><td>{line.label}</td><td>{line.before ?? '–'}</td><td>{line.after ?? '–'}</td></tr>
@@ -300,7 +309,7 @@
 					</div>
 				{/if}
 			{/each}
-			<p class="help">Passwörter und andere geheime Inhalte erscheinen hier nie, nur dass sie sich geändert haben.</p>
+			<p class="help">{t('Passwords and other secret content never appear here, only the fact that they changed.')}</p>
 		</section>
 	{/if}
 
@@ -308,9 +317,9 @@
 		<section class="card preview">
 			<div class="row between">
 				<h2>{preview.title}</h2>
-				<button onclick={() => (preview = null)}>Schließen</button>
+				<button onclick={() => (preview = null)}>{t('Close')}</button>
 			</div>
-			<p class="muted">Passwörter sind geschwärzt, Dateien nur benannt.</p>
+			<p class="muted">{t('Passwords are redacted, files only named.')}</p>
 			<pre>{preview.xml}</pre>
 		</section>
 	{/if}
@@ -318,58 +327,58 @@
 	<LinksCard profileId={profile.id} published={profile.latest_version !== null} {hasVariants} variants={profile.variants} />
 
 	<section class="card">
-		<h2>Allgemein</h2>
+		<h2>{t('General')}</h2>
 		<form onsubmit={saveMeta} class="meta">
 			<label class="field">
-				<span class="label">Name&nbsp;*</span>
+				<span class="label">{t('Name')}&nbsp;*</span>
 				<input type="text" bind:value={form.name} maxlength="100" required />
-				<span class="help">So heißt das Profil in den Einstellungen des Geräts.</span>
+				<span class="help">{t('This is the name of the profile in the device’s settings.')}</span>
 			</label>
 			<label class="field">
-				<span class="label">Beschreibung</span>
+				<span class="label">{t('Description')}</span>
 				<textarea rows="2" bind:value={form.description} maxlength="1000"></textarea>
-				<span class="help">Am Gerät sichtbar; Version und Datum hängt das Portal selbst an.</span>
+				<span class="help">{t('Visible on the device; the portal appends version and date itself.')}</span>
 			</label>
 			<label class="field">
-				<span class="label">Organisation</span>
+				<span class="label">{t('Organization')}</span>
 				<input type="text" bind:value={form.organization} maxlength="100" />
 			</label>
 			<label class="field">
-				<span class="label">Hinweis vor der Installation</span>
+				<span class="label">{t('Notice before installation')}</span>
 				<textarea rows="2" bind:value={form.consent_text} maxlength="2000"></textarea>
-				<span class="help">Das Gerät zeigt den Text an und lässt ihn bestätigen, bevor es das Profil installiert.</span>
+				<span class="help">{t('The device shows the text and asks for confirmation before it installs the profile.')}</span>
 			</label>
 			<label class="field">
-				<span class="label">Von selbst entfernen am</span>
+				<span class="label">{t('Remove automatically on')}</span>
 				<input type="date" bind:value={form.removal_date} min={tomorrow} />
-				<span class="help">An diesem Tag löscht das Gerät das Profil samt Konten und Einstellungen. Leer lassen, damit es bleibt.</span>
+				<span class="help">{t('On this day the device deletes the profile together with its accounts and settings. Leave empty to keep it.')}</span>
 			</label>
 			<label class="field">
-				<span class="label">Bezeichner</span>
+				<span class="label">{t('Identifier')}</span>
 				<input type="text" value={profile.identifier} readonly />
-				<span class="help">Bleibt für immer gleich, damit eine neue Version die alte am Gerät ersetzt.</span>
+				<span class="help">{t('Stays the same forever, so that a new version replaces the old one on the device.')}</span>
 			</label>
-			<button type="submit" class="primary" disabled={!metaChanged || !form.name.trim()}>Speichern</button>
+			<button type="submit" class="primary" disabled={!metaChanged || !form.name.trim()}>{t('Save')}</button>
 		</form>
 	</section>
 
 	<section class="card">
-		<h2>Profil</h2>
+		<h2>{t('Profile')}</h2>
 		<div class="row">
-			<button onclick={duplicate}>Duplizieren</button>
+			<button onclick={duplicate}>{t('Duplicate')}</button>
 			{#if profile.archived}
-				<button onclick={() => setArchived(false)}>Wiederherstellen</button>
+				<button onclick={() => setArchived(false)}>{t('Restore')}</button>
 			{:else}
-				<button onclick={() => setArchived(true)}>Archivieren</button>
+				<button onclick={() => setArchived(true)}>{t('Archive')}</button>
 			{/if}
 			{#if profile.versions.length === 0}
-				<button class="danger" onclick={remove}>Löschen</button>
+				<button class="danger" onclick={remove}>{t('Delete')}</button>
 			{/if}
 		</div>
-		<p class="help"><a href={`/protokoll?profil=${profile.id}`}>Protokoll dieses Profils ansehen</a></p>
+		<p class="help"><a href={`/audit?profile=${profile.id}`}>{t('View the audit log of this profile')}</a></p>
 		<p class="help">
-			Duplizieren kopiert den Entwurf samt Passwörtern in ein eigenständiges Profil.
-			{#if profile.versions.length > 0}Ein veröffentlichtes Profil lässt sich archivieren, aber nicht löschen.{/if}
+			{t('Duplicating copies the draft including passwords into an independent profile.')}
+			{#if profile.versions.length > 0}{t('A published profile can be archived but not deleted.')}{/if}
 		</p>
 	</section>
 {/if}

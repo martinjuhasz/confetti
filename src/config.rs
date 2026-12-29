@@ -1,4 +1,4 @@
-//! Einstellungen aus Umgebungsvariablen (`MOPO_*`).
+//! Settings from environment variables (`MOPO_*`).
 
 use std::{env, net::SocketAddr, path::PathBuf};
 
@@ -11,10 +11,10 @@ use crate::crypto::MasterKey;
 pub struct Config {
     pub listen: SocketAddr,
     pub data_dir: PathBuf,
-    /// Adresse, unter der Browser und Geräte den Dienst erreichen, ohne Schrägstrich am Ende.
+    /// Address at which browsers and devices reach the service, without a trailing slash.
     pub public_url: Url,
     pub oidc: OidcConfig,
-    /// Schlüssel für die gespeicherten Passwörter; nur aus der Umgebung, nie in der Datenbank.
+    /// Key for the stored passwords; from the environment only, never in the database.
     pub master_key: MasterKey,
 }
 
@@ -22,16 +22,16 @@ pub struct Config {
 pub struct OidcConfig {
     pub issuer: String,
     pub client_id: String,
-    /// Leer bei öffentlichen Clients, die nur PKCE nutzen.
+    /// Empty for public clients that rely on PKCE alone.
     pub client_secret: Option<String>,
     pub scopes: Vec<String>,
-    /// Name des Claims mit den Gruppen des Nutzers.
+    /// Name of the claim that holds the groups of the user.
     pub groups_claim: String,
-    /// Nur wer in dieser Gruppe ist, darf sich anmelden.
+    /// Only members of this group may sign in.
     pub admin_group: String,
 }
 
-// Eigenes Debug, damit das Client-Secret nie in ein Log gerät.
+// Hand-written Debug so that the client secret never ends up in a log.
 impl std::fmt::Debug for OidcConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OidcConfig")
@@ -53,7 +53,7 @@ fn var(name: &str) -> Option<String> {
 }
 
 fn required(name: &str) -> Result<String> {
-    var(name).with_context(|| format!("Umgebungsvariable {name} fehlt"))
+    var(name).with_context(|| format!("environment variable {name} is missing"))
 }
 
 impl Config {
@@ -61,7 +61,7 @@ impl Config {
         let listen = var("MOPO_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
         let listen = listen
             .parse()
-            .with_context(|| format!("MOPO_LISTEN ist keine Adresse: {listen}"))?;
+            .with_context(|| format!("MOPO_LISTEN is not an address: {listen}"))?;
 
         let public_url = parse_public_url(&required("MOPO_PUBLIC_URL")?)?;
 
@@ -91,7 +91,7 @@ impl Config {
         self.public_url.scheme() == "https"
     }
 
-    /// Herkunft (`scheme://host[:port]`), gegen die der Origin-Header geprüft wird.
+    /// Origin (`scheme://host[:port]`) that the Origin header is checked against.
     pub fn public_origin(&self) -> String {
         self.public_url.origin().ascii_serialization()
     }
@@ -102,12 +102,12 @@ impl Config {
 }
 
 pub fn parse_public_url(raw: &str) -> Result<Url> {
-    let url = Url::parse(raw).with_context(|| format!("MOPO_PUBLIC_URL ist keine URL: {raw}"))?;
+    let url = Url::parse(raw).with_context(|| format!("MOPO_PUBLIC_URL is not a URL: {raw}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        bail!("MOPO_PUBLIC_URL muss mit http:// oder https:// beginnen: {raw}");
+        bail!("MOPO_PUBLIC_URL must start with http:// or https://: {raw}");
     }
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        bail!("MOPO_PUBLIC_URL darf keinen Pfad enthalten: {raw}");
+        bail!("MOPO_PUBLIC_URL must not contain a path: {raw}");
     }
     Ok(url)
 }
@@ -117,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn public_url_ohne_pfad() {
+    fn public_url_without_path() {
         assert!(parse_public_url("https://mopo.example.org").is_ok());
         assert!(parse_public_url("http://localhost:8080/").is_ok());
         assert!(parse_public_url("https://mopo.example.org/app").is_err());
@@ -126,15 +126,15 @@ mod tests {
     }
 
     #[test]
-    fn debug_zeigt_kein_secret() {
+    fn debug_hides_the_secret() {
         let oidc = OidcConfig {
             issuer: "https://id.example.org".into(),
             client_id: "mopo".into(),
-            client_secret: Some("streng-geheim".into()),
+            client_secret: Some("top-secret".into()),
             scopes: vec![],
             groups_claim: "groups".into(),
             admin_group: "mopo-admins".into(),
         };
-        assert!(!format!("{oidc:?}").contains("streng-geheim"));
+        assert!(!format!("{oidc:?}").contains("top-secret"));
     }
 }

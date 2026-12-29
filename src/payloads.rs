@@ -1,8 +1,10 @@
-//! Die unterstützten Payload-Arten: Felder, Formularbeschreibung und Prüfung.
+//! The supported payload kinds: fields, form description and validation.
 //!
-//! Jede Art ist eine Liste von Feldern. Daraus entstehen das Formular in der Oberfläche,
-//! die Prüfung beim Speichern und (in `render`) die Schlüssel im Profil. Die Schlüsselnamen
-//! folgen Apples Schema (`apple/device-management`, Ordner `mdm/profiles`).
+//! Every kind is a list of fields. They drive the form in the UI, the validation on save and
+//! (in `render`) the keys in the profile. The key names follow Apple's schema
+//! (`apple/device-management`, folder `mdm/profiles`).
+//!
+//! Labels, help texts and messages are written in English here and translated on their way out.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,17 +15,19 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+use crate::i18n::{t, tf};
+
 mod more;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
     Plain,
-    /// Servername ohne Schema und Pfad.
+    /// Server name without scheme and path.
     Host,
-    /// Adresse mit http:// oder https://.
+    /// Address with http:// or https://.
     HttpUrl,
-    /// Beliebige Adresse mit Schema.
+    /// Any address with a scheme.
     Url,
     Email,
 }
@@ -31,25 +35,25 @@ pub enum Format {
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum FileFormat {
-    /// X.509-Zertifikat, DER oder PEM; gespeichert wird DER.
+    /// X.509 certificate, DER or PEM; stored as DER.
     Certificate,
     Pkcs12,
     Png,
-    /// TrueType oder OpenType.
+    /// TrueType or OpenType.
     Font,
 }
 
-/// Wie ein Wert im Profil steht, wenn er nicht eins zu eins übernommen wird.
+/// How a value is written to the profile when it is not taken over as is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Encode {
     Plain,
-    /// Ja/Nein als 1/0, eine Auswahl als Zahl.
+    /// Yes/no as 1/0, a selection as a number.
     Int,
-    /// Text als Binärdaten.
+    /// Text as binary data.
     Data,
-    /// Einzelwert als Liste mit einem Eintrag.
+    /// A single value as a list with one entry.
     Array,
-    /// Auswahl als Liste mit einer Zahl.
+    /// A selection as a list with one number.
     IntArray,
 }
 
@@ -58,7 +62,7 @@ pub enum Encode {
 pub enum Input {
     Text {
         format: Format,
-        /// Höchstlänge in Bytes.
+        /// Maximum length in bytes.
         max: usize,
     },
     Number {
@@ -66,11 +70,12 @@ pub enum Input {
         max: i64,
     },
     Bool,
-    /// Auswahl aus (Wert, Beschriftung).
+    /// Selection from (value, label).
     Select {
+        #[serde(serialize_with = "crate::i18n::ser_options")]
         options: &'static [(&'static str, &'static str)],
     },
-    /// Nur beschreibbar: wird verschlüsselt gespeichert und nie wieder ausgegeben.
+    /// Write-only: stored encrypted and never returned again.
     Secret {
         min: usize,
         max: usize,
@@ -79,15 +84,15 @@ pub enum Input {
         format: FileFormat,
         accept: &'static str,
         max_bytes: usize,
-        /// Der Inhalt ist geheim (zum Beispiel ein privater Schlüssel).
+        /// The content is secret (for example a private key).
         secret: bool,
     },
-    /// Mehrere Texte, im Formular einer je Zeile.
+    /// Several texts, one per line in the form.
     List {
         format: Format,
         max_items: usize,
     },
-    /// Verweis auf einen anderen Inhalt desselben Profils (gespeichert wird dessen UUID).
+    /// Reference to another payload of the same profile (its UUID is stored).
     Ref {
         kinds: &'static [&'static str],
     },
@@ -96,20 +101,23 @@ pub enum Input {
 #[derive(Clone, Debug, Serialize)]
 pub struct Field {
     pub key: &'static str,
+    #[serde(serialize_with = "crate::i18n::ser")]
     pub label: &'static str,
+    #[serde(serialize_with = "crate::i18n::ser_opt")]
     pub help: Option<&'static str>,
-    /// Zwischenüberschrift im Formular; gilt bis zur nächsten.
+    /// Subheading in the form; applies until the next one.
+    #[serde(serialize_with = "crate::i18n::ser_opt")]
     pub group: Option<&'static str>,
     pub input: Input,
     pub required: bool,
     pub default: Option<Value>,
-    /// Nur sichtbar und wirksam, wenn das genannte Feld einen der Werte hat.
+    /// Only visible and effective when the named field has one of the values.
     pub show_if: Option<(&'static str, &'static [&'static str])>,
-    /// Mehrzeilige Eingabe.
+    /// Multi-line input.
     pub multiline: bool,
-    /// Schlüssel im Profil, mit Punkten für verschachtelte Wörterbücher (`IKEv2.RemoteAddress`);
-    /// `0` steht für den einzigen Eintrag einer Liste (`APNs.0.Name`).
-    /// Ohne Schlüssel setzt `render` den Wert gesondert um.
+    /// Key in the profile, with dots for nested dictionaries (`IKEv2.RemoteAddress`);
+    /// `0` stands for the only entry of a list (`APNs.0.Name`).
+    /// Without a key, `render` handles the value separately.
     #[serde(skip)]
     pub plist: Option<&'static str>,
     #[serde(skip)]
@@ -148,7 +156,7 @@ impl Field {
     fn reference(key: &'static str, label: &'static str, kinds: &'static [&'static str]) -> Self {
         Self::new(key, label, Input::Ref { kinds })
     }
-    /// Ja/Nein, das im Profil als 1 oder 0 steht.
+    /// Yes/no that is written to the profile as 1 or 0.
     fn flag(key: &'static str, label: &'static str, default: bool) -> Self {
         Self::bool(key, label, default).encode(Encode::Int)
     }
@@ -212,23 +220,26 @@ impl Field {
 #[derive(Clone, Debug, Serialize)]
 pub struct Kind {
     pub id: &'static str,
+    #[serde(serialize_with = "crate::i18n::ser")]
     pub label: &'static str,
-    /// Gruppe in der Auswahl der Arten.
+    /// Group in the kind picker.
+    #[serde(serialize_with = "crate::i18n::ser")]
     pub category: &'static str,
-    /// Hinweis über dem Formular, zum Beispiel zu Grenzen am Gerät.
+    /// Note above the form, for example about limits on the device.
+    #[serde(serialize_with = "crate::i18n::ser_opt")]
     pub notice: Option<&'static str>,
-    /// Feld, dessen Wert den Payload in Listen und am Gerät benennt.
+    /// Key of the field whose value names the payload in lists and on the device.
     pub summary: &'static str,
     #[serde(skip)]
     payload_type: &'static str,
-    /// Feste Schlüssel der Art, Pfade wie bei `Field::plist`.
+    /// Fixed keys of the kind, paths as in `Field::plist`.
     #[serde(skip)]
     pub fixed: Vec<(&'static str, Value)>,
     pub fields: Vec<Field>,
 }
 
 impl Kind {
-    /// `PayloadType` im Profil. Beim Zertifikat hängt er von der gewählten Rolle ab.
+    /// `PayloadType` in the profile. For a certificate it depends on the chosen role.
     pub fn payload_type<'a>(&'a self, fields: &'a Map<String, Value>) -> &'a str {
         if self.id == "certificate" || self.id == "raw" {
             let key = if self.id == "raw" {
@@ -245,7 +256,7 @@ impl Kind {
         }
     }
 
-    /// Anzeigename des Payloads, etwa „Mail-Konto: Privat".
+    /// Display name of the payload in the instance language, such as “Mail account: Private”.
     pub fn title(&self, fields: &Map<String, Value>) -> String {
         let detail = match fields.get(self.summary) {
             Some(Value::String(s)) => Some(s.clone()),
@@ -255,8 +266,8 @@ impl Kind {
             _ => None,
         };
         match detail {
-            Some(d) => format!("{}: {d}", self.label),
-            None => self.label.to_owned(),
+            Some(d) => format!("{}: {d}", t(self.label)),
+            None => t(self.label).to_owned(),
         }
     }
 
@@ -264,7 +275,7 @@ impl Kind {
         let Some((other, values)) = field.show_if else {
             return true;
         };
-        // Fehlt der Wert (etwa bei einem älteren Stand), gilt die Voreinstellung des Feldes.
+        // If the value is missing (for example in an older version), the default of the field applies.
         let fallback = self
             .fields
             .iter()
@@ -280,15 +291,15 @@ impl Kind {
 }
 
 const MAIL_AUTH: &[(&str, &str)] = &[
-    ("EmailAuthPassword", "Passwort"),
-    ("EmailAuthNone", "Keine"),
+    ("EmailAuthPassword", "Password"),
+    ("EmailAuthNone", "None"),
     ("EmailAuthCRAMMD5", "CRAM-MD5"),
     ("EmailAuthNTLM", "NTLM"),
     ("EmailAuthHTTPMD5", "HTTP-MD5"),
 ];
 
-const PASSWORD_HELP: &str = "Leer lassen, damit das Gerät bei der Einrichtung danach fragt.";
-const HOST_HELP: &str = "Nur der Servername, ohne https:// und ohne Pfad.";
+const PASSWORD_HELP: &str = "Leave empty to have the device ask for it during setup.";
+const HOST_HELP: &str = "Server name only, without https:// and without a path.";
 
 fn dav(
     id: &'static str,
@@ -296,32 +307,32 @@ fn dav(
     payload_type: &'static str,
     prefix: &'static str,
 ) -> Kind {
-    // Die Schlüssel beider Arten unterscheiden sich nur im Präfix (CalDAV…, CardDAV…).
+    // The keys of the two kinds differ only in their prefix (CalDAV…, CardDAV…).
     let key =
         |suffix: &str| -> &'static str { Box::leak(format!("{prefix}{suffix}").into_boxed_str()) };
     Kind {
         id,
         label,
-        category: "Konten",
+        category: "Accounts",
         fixed: vec![],
         notice: None,
         summary: "description",
         payload_type,
         fields: vec![
-            Field::text("description", "Bezeichnung").plist(key("AccountDescription")),
+            Field::text("description", "Label").plist(key("AccountDescription")),
             Field::formatted("host", "Server", Format::Host)
                 .plist(key("HostName"))
                 .required()
                 .help(HOST_HELP),
             Field::port("port", "Port")
                 .plist(key("Port"))
-                .help("Leer lassen für den Standardport."),
-            Field::bool("ssl", "Verschlüsselte Verbindung (TLS)", true).plist(key("UseSSL")),
-            Field::formatted("principal_url", "Principal-URL", Format::HttpUrl)
+                .help("Leave empty for the default port."),
+            Field::bool("ssl", "Encrypted connection (TLS)", true).plist(key("UseSSL")),
+            Field::formatted("principal_url", "Principal URL", Format::HttpUrl)
                 .plist(key("PrincipalURL"))
-                .help("Nur nötig, wenn der Server sie nicht selbst mitteilt."),
-            Field::text("username", "Benutzername").plist(key("Username")),
-            Field::secret("password", "Passwort")
+                .help("Only needed if the server does not announce it itself."),
+            Field::text("username", "User name").plist(key("Username")),
+            Field::secret("password", "Password")
                 .plist(key("Password"))
                 .help(PASSWORD_HELP),
         ],
@@ -332,21 +343,21 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
     vec![
         Kind {
             id: "mail",
-            category: "Konten",
+            category: "Accounts",
             fixed: vec![],
-            label: "Mail-Konto",
+            label: "Mail account",
             notice: None,
             summary: "description",
             payload_type: "com.apple.mail.managed",
             fields: vec![
-                Field::text("description", "Bezeichnung").plist("EmailAccountDescription"),
-                Field::text("name", "Angezeigter Name")
+                Field::text("description", "Label").plist("EmailAccountDescription"),
+                Field::text("name", "Display name")
                     .plist("EmailAccountName")
-                    .help("Erscheint als Absender."),
-                Field::formatted("email", "E-Mail-Adresse", Format::Email).plist("EmailAddress"),
+                    .help("Shown as the sender."),
+                Field::formatted("email", "Email address", Format::Email).plist("EmailAddress"),
                 Field::select(
                     "account_type",
-                    "Kontotyp",
+                    "Account type",
                     &[("EmailTypeIMAP", "IMAP"), ("EmailTypePOP", "POP")],
                     "EmailTypeIMAP",
                 )
@@ -355,38 +366,38 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     .plist("IncomingMailServerHostName")
                     .required()
                     .help(HOST_HELP)
-                    .group("Posteingang"),
+                    .group("Incoming mail"),
                 Field::port("in_port", "Port")
                     .plist("IncomingMailServerPortNumber")
                     .default(json!(993)),
-                Field::bool("in_ssl", "Verschlüsselte Verbindung (TLS)", true)
+                Field::bool("in_ssl", "Encrypted connection (TLS)", true)
                     .plist("IncomingMailServerUseSSL"),
-                Field::select("in_auth", "Anmeldung", MAIL_AUTH, "EmailAuthPassword")
+                Field::select("in_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword")
                     .plist("IncomingMailServerAuthentication"),
-                Field::text("in_username", "Benutzername").plist("IncomingMailServerUsername"),
-                Field::secret("in_password", "Passwort")
+                Field::text("in_username", "User name").plist("IncomingMailServerUsername"),
+                Field::secret("in_password", "Password")
                     .plist("IncomingPassword")
                     .help(PASSWORD_HELP),
                 Field::formatted("out_host", "Server", Format::Host)
                     .plist("OutgoingMailServerHostName")
                     .required()
                     .help(HOST_HELP)
-                    .group("Postausgang"),
+                    .group("Outgoing mail"),
                 Field::port("out_port", "Port")
                     .plist("OutgoingMailServerPortNumber")
                     .default(json!(587)),
-                Field::bool("out_ssl", "Verschlüsselte Verbindung (TLS)", true)
+                Field::bool("out_ssl", "Encrypted connection (TLS)", true)
                     .plist("OutgoingMailServerUseSSL"),
-                Field::select("out_auth", "Anmeldung", MAIL_AUTH, "EmailAuthPassword")
+                Field::select("out_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword")
                     .plist("OutgoingMailServerAuthentication"),
-                Field::text("out_username", "Benutzername").plist("OutgoingMailServerUsername"),
+                Field::text("out_username", "User name").plist("OutgoingMailServerUsername"),
                 Field::bool(
                     "out_same_password",
-                    "Gleiches Passwort wie beim Posteingang",
+                    "Same password as for incoming mail",
                     true,
                 )
                 .plist("OutgoingPasswordSameAsIncomingPassword"),
-                Field::secret("out_password", "Passwort")
+                Field::secret("out_password", "Password")
                     .plist("OutgoingPassword")
                     .help(PASSWORD_HELP)
                     .show_if("out_same_password", &["false"]),
@@ -394,49 +405,49 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         },
         dav(
             "caldav",
-            "Kalender (CalDAV)",
+            "Calendar (CalDAV)",
             "com.apple.caldav.account",
             "CalDAV",
         ),
         dav(
             "carddav",
-            "Kontakte (CardDAV)",
+            "Contacts (CardDAV)",
             "com.apple.carddav.account",
             "CardDAV",
         ),
         Kind {
             id: "subscribed_calendar",
-            category: "Konten",
+            category: "Accounts",
             fixed: vec![],
-            label: "Kalender-Abo",
+            label: "Calendar subscription",
             notice: None,
             summary: "description",
             payload_type: "com.apple.subscribedcalendar.account",
             fields: vec![
-                Field::text("description", "Bezeichnung").plist("SubCalAccountDescription"),
-                Field::formatted("url", "Adresse des Kalenders", Format::HttpUrl)
+                Field::text("description", "Label").plist("SubCalAccountDescription"),
+                Field::formatted("url", "Calendar address", Format::HttpUrl)
                     .plist("SubCalAccountHostName")
                     .required()
-                    .help("Vollständige Adresse der .ics-Datei."),
-                Field::text("username", "Benutzername").plist("SubCalAccountUsername"),
-                Field::secret("password", "Passwort").plist("SubCalAccountPassword"),
+                    .help("Full address of the .ics file."),
+                Field::text("username", "User name").plist("SubCalAccountUsername"),
+                Field::secret("password", "Password").plist("SubCalAccountPassword"),
             ],
         },
         Kind {
             id: "wifi",
-            category: "Netz",
+            category: "Network",
             fixed: vec![],
-            label: "WLAN",
+            label: "Wi-Fi",
             notice: Some(
-                "Für Netze mit einem gemeinsamen Passwort. Für Firmen-WLAN mit Anmeldung je Nutzer \
-                 gibt es die Art „WLAN mit Anmeldung (802.1X)“.",
+                "For networks with a shared password. For company Wi-Fi with a sign-in per user \
+                 there is the kind “Wi-Fi with sign-in (802.1X)”.",
             ),
             summary: "ssid",
             payload_type: "com.apple.wifi.managed",
             fields: vec![
                 Field::new(
                     "ssid",
-                    "Netzwerkname (SSID)",
+                    "Network name (SSID)",
                     Input::Text {
                         format: Format::Plain,
                         max: 32,
@@ -446,59 +457,59 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 .required(),
                 Field::select(
                     "encryption",
-                    "Sicherheit",
+                    "Security",
                     &[
-                        ("Any", "Automatisch"),
+                        ("Any", "Automatic"),
                         ("WPA3", "WPA3"),
                         ("WPA2", "WPA2"),
                         ("WPA", "WPA"),
-                        ("None", "Offen, ohne Passwort"),
+                        ("None", "Open, no password"),
                     ],
                     "Any",
                 )
                 .plist("EncryptionType"),
-                Field::new("password", "Passwort", Input::Secret { min: 8, max: 64 })
+                Field::new("password", "Password", Input::Secret { min: 8, max: 64 })
                     .plist("Password")
-                    .help("8 bis 63 Zeichen. Leer lassen, damit das Gerät danach fragt.")
+                    .help("8 to 63 characters. Leave empty to have the device ask for it.")
                     .show_if("encryption", &["Any", "WPA3", "WPA2", "WPA"]),
-                Field::bool("auto_join", "Automatisch verbinden", true).plist("AutoJoin"),
-                Field::bool("hidden", "Verstecktes Netz", false).plist("HIDDEN_NETWORK"),
+                Field::bool("auto_join", "Join automatically", true).plist("AutoJoin"),
+                Field::bool("hidden", "Hidden network", false).plist("HIDDEN_NETWORK"),
                 Field::bool(
                     "disable_mac_randomization",
-                    "Private WLAN-Adresse abschalten",
+                    "Turn off private Wi-Fi address",
                     false,
                 )
                 .plist("DisableAssociationMACRandomization")
-                .help("Nur nötig, wenn das Netz Geräte an ihrer festen Adresse erkennt."),
+                .help("Only needed if the network recognises devices by their fixed address."),
             ],
         },
         Kind {
             id: "certificate",
-            category: "Zertifikate",
+            category: "Certificates",
             fixed: vec![],
-            label: "Zertifikat",
+            label: "Certificate",
             notice: Some(
-                "Bei einem von Hand installierten Profil muss man einem Stammzertifikat am Gerät \
-                 zusätzlich vertrauen: Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen.",
+                "With a manually installed profile, a root certificate must additionally be trusted \
+                 on the device: Settings, General, About, Certificate Trust Settings.",
             ),
             summary: "content",
             payload_type: "com.apple.security.pkcs1",
             fields: vec![
                 Field::select(
                     "role",
-                    "Art",
+                    "Kind",
                     &[
-                        ("com.apple.security.root", "Stammzertifikat (CA)"),
+                        ("com.apple.security.root", "Root certificate (CA)"),
                         (
                             "com.apple.security.pkcs1",
-                            "Zwischen- oder Einzelzertifikat",
+                            "Intermediate or single certificate",
                         ),
                     ],
                     "com.apple.security.root",
                 ),
                 Field::new(
                     "content",
-                    "Zertifikatsdatei",
+                    "Certificate file",
                     Input::File {
                         format: FileFormat::Certificate,
                         accept: ".cer,.crt,.pem,.der",
@@ -508,21 +519,21 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 )
                 .plist("PayloadContent")
                 .required()
-                .help("DER oder PEM, ohne privaten Schlüssel."),
+                .help("DER or PEM, without a private key."),
             ],
         },
         Kind {
             id: "identity",
-            category: "Zertifikate",
+            category: "Certificates",
             fixed: vec![],
-            label: "Identität (Zertifikat mit Schlüssel)",
+            label: "Identity (certificate with key)",
             notice: None,
             summary: "content",
             payload_type: "com.apple.security.pkcs12",
             fields: vec![
                 Field::new(
                     "content",
-                    "PKCS#12-Datei",
+                    "PKCS#12 file",
                     Input::File {
                         format: FileFormat::Pkcs12,
                         accept: ".p12,.pfx",
@@ -532,23 +543,23 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 )
                 .plist("PayloadContent")
                 .required(),
-                Field::secret("password", "Passwort der Datei")
+                Field::secret("password", "Password of the file")
                     .plist("Password")
                     .help(PASSWORD_HELP),
             ],
         },
         Kind {
             id: "web_clip",
-            category: "Gerät",
+            category: "Device",
             fixed: vec![],
-            label: "Web-Clip",
+            label: "Web clip",
             notice: None,
             summary: "label",
             payload_type: "com.apple.webClip.managed",
             fields: vec![
                 Field::new(
                     "label",
-                    "Name auf dem Home-Bildschirm",
+                    "Name on the Home Screen",
                     Input::Text {
                         format: Format::Plain,
                         max: 100,
@@ -556,12 +567,12 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 )
                 .plist("Label")
                 .required(),
-                Field::formatted("url", "Adresse", Format::Url)
+                Field::formatted("url", "Address", Format::Url)
                     .plist("URL")
                     .required(),
                 Field::new(
                     "icon",
-                    "Symbol",
+                    "Icon",
                     Input::File {
                         format: FileFormat::Png,
                         accept: ".png,image/png",
@@ -570,10 +581,10 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     },
                 )
                 .plist("Icon")
-                .help("PNG, am besten quadratisch. Ohne Symbol zeigt das Gerät ein weißes Feld."),
-                Field::bool("removable", "Darf am Gerät gelöscht werden", true)
+                .help("PNG, ideally square. Without an icon the device shows a white tile."),
+                Field::bool("removable", "May be removed on the device", true)
                     .plist("IsRemovable"),
-                Field::bool("fullscreen", "Ohne Browserleiste öffnen", false).plist("FullScreen"),
+                Field::bool("fullscreen", "Open without the browser bar", false).plist("FullScreen"),
             ],
         },
     ]
@@ -596,6 +607,7 @@ pub struct FieldError {
     pub message: String,
 }
 
+/// `message` is user-facing and already translated.
 fn error(field: &Field, message: impl Into<String>) -> FieldError {
     FieldError {
         field: field.key.to_owned(),
@@ -603,22 +615,21 @@ fn error(field: &Field, message: impl Into<String>) -> FieldError {
     }
 }
 
-/// Geprüfte Eingabe eines Payloads.
+/// Validated input of a payload.
 #[derive(Debug, Default)]
 pub struct Checked {
-    /// Nicht geheime Felder, so wie sie gespeichert werden.
+    /// Non-secret fields, as they are stored.
     pub fields: Map<String, Value>,
-    /// Geheimnisse, die neu zu setzen sind.
+    /// Secrets to set.
     pub set: HashMap<String, String>,
-    /// Geheimnisse, die zu löschen sind.
+    /// Secrets to delete.
     pub clear: Vec<String>,
 }
 
-/// Prüft und bereinigt die Eingabe. `secrets` enthält je Feld den neuen Wert, `null` zum Löschen
-/// oder gar nichts, um das gespeicherte Geheimnis zu behalten. `stored` nennt die Geheimnisse,
-/// die es schon gibt.
+/// Validates and cleans up the input. `secrets` holds per field the new value, `null` to delete it,
+/// or nothing at all to keep the stored secret. `stored` names the secrets that already exist.
 ///
-/// `others` nennt die übrigen Inhalte des Profils als (UUID, Art); darauf dürfen Verweise zeigen.
+/// `others` lists the other payloads of the profile as (UUID, kind); references may point to those.
 pub fn check(
     kind: &Kind,
     fields: &Map<String, Value>,
@@ -635,7 +646,7 @@ pub fn check(
             Input::Secret { .. } | Input::File { secret: true, .. }
         );
         if !kind.visible(field, &out.fields) {
-            // Ein ausgeblendetes Feld wirkt nicht; ein altes Geheimnis dazu wird entfernt.
+            // A hidden field has no effect; an old secret belonging to it is removed.
             if is_secret && stored.contains(field.key) {
                 out.clear.push(field.key.to_owned());
             }
@@ -659,36 +670,42 @@ pub fn check(
                 }
                 Some(_) => Err(error(
                     field,
-                    "Der gewählte Inhalt gehört nicht mehr zu diesem Profil.",
+                    t("The selected payload no longer belongs to this profile."),
                 )),
             },
             Input::Number { min, max } => check_number(field, given, min, max).map(|v| (v, None)),
             Input::Bool => match given {
                 None => Ok((field.default.clone(), None)),
                 Some(Value::Bool(b)) => Ok((Some(json!(b)), None)),
-                Some(_) => Err(error(field, "Ja oder Nein erwartet.")),
+                Some(_) => Err(error(field, t("Yes or no expected."))),
             },
             Input::Select { options } => match given.or(field.default.as_ref()) {
                 Some(Value::String(s)) if options.iter().any(|(value, _)| value == s) => {
                     Ok((Some(json!(s)), None))
                 }
-                None => Err(error(field, "Bitte auswählen.")),
-                Some(_) => Err(error(field, "Unbekannte Auswahl.")),
+                None => Err(error(field, t("Please choose."))),
+                Some(_) => Err(error(field, t("Unknown choice."))),
             },
             Input::Secret { min, max } => match secrets.get(field.key) {
                 None => Ok((None, None)),
                 Some(Value::Null) => Ok((None, Some(None))),
-                // Ein leeres Feld im Formular heißt „nicht ändern".
+                // An empty field in the form means “do not change”.
                 Some(Value::String(s)) if s.is_empty() => Ok((None, None)),
                 Some(Value::String(s)) => {
                     let n = s.chars().count();
                     if n < min || n > max {
-                        Err(error(field, format!("Zwischen {min} und {max} Zeichen.")))
+                        Err(error(
+                            field,
+                            tf(
+                                "Between {min} and {max} characters.",
+                                &[("min", &min), ("max", &max)],
+                            ),
+                        ))
                     } else {
                         Ok((None, Some(Some(s.clone()))))
                     }
                 }
-                Some(_) => Err(error(field, "Text erwartet.")),
+                Some(_) => Err(error(field, t("Text expected."))),
             },
             Input::File {
                 format,
@@ -709,13 +726,13 @@ pub fn check(
                 Some(Value::Null) => Ok((None, Some(None))),
                 Some(value) => check_file(field, value, format, max_bytes)
                     .map(|(name, data)| (Some(json!({ "name": name })), Some(Some(data)))),
-                // Kein neuer Inhalt: der gespeicherte bleibt, samt seinem Dateinamen.
+                // No new content: the stored one stays, along with its file name.
                 None if stored.contains(field.key) => {
                     let name = given
                         .and_then(|v| v.get("name"))
                         .and_then(Value::as_str)
                         .map(clean_file_name)
-                        .unwrap_or_else(|| "datei".into());
+                        .unwrap_or_else(|| t("file").to_owned());
                     Ok((Some(json!({ "name": name })), None))
                 }
                 None => Ok((None, None)),
@@ -733,7 +750,7 @@ pub fn check(
                     value.is_some()
                 };
                 if field.required && !present {
-                    errors.push(error(field, "Pflichtfeld."));
+                    errors.push(error(field, t("Required field.")));
                 }
                 if let Some(value) = value {
                     out.fields.insert(field.key.to_owned(), value);
@@ -752,7 +769,7 @@ pub fn check(
     }
 
     if kind.id == "raw" {
-        // Die Art des Payloads steht im XML; gemerkt wird sie für Listen und Vorschau.
+        // The payload type is in the XML; it is remembered for lists and the preview.
         let payload_type = match out.set.get("xml") {
             Some(xml) => parse_raw(xml).map(|(payload_type, _)| payload_type),
             None => match fields.get("payload_type") {
@@ -764,7 +781,7 @@ pub fn check(
                 {
                     Ok(s.clone())
                 }
-                _ => Err("Bitte den Inhalt neu einfügen.".to_owned()),
+                _ => Err(t("Please paste the payload again.").to_owned()),
             },
         };
         match payload_type {
@@ -787,7 +804,8 @@ pub fn check(
     }
 }
 
-/// Liest einen rohen Payload: ein einzelnes `<dict>` (auch als ganzes Plist-Dokument) mit `PayloadType`.
+/// Reads a raw payload: a single `<dict>` (or a whole plist document) with `PayloadType`.
+/// The error is a user-facing message in the instance language.
 pub fn parse_raw(xml: &str) -> Result<(String, plist::Dictionary), String> {
     let text = xml.trim();
     let document =
@@ -798,23 +816,23 @@ pub fn parse_raw(xml: &str) -> Result<(String, plist::Dictionary), String> {
             format!("<plist version=\"1.0\">{text}</plist>")
         };
     let value = plist::Value::from_reader_xml(document.as_bytes())
-        .map_err(|e| format!("Kein gültiges Plist-XML: {e}"))?;
+        .map_err(|e| tf("Not valid plist XML: {error}", &[("error", &e)]))?;
     let dict = value
         .into_dictionary()
-        .ok_or("Erwartet wird ein einzelnes <dict> mit den Schlüsseln des Payloads.")?;
+        .ok_or_else(|| t("Expected a single <dict> with the keys of the payload."))?;
     let payload_type = match dict.get("PayloadType").and_then(plist::Value::as_string) {
         Some("Configuration") => {
             return Err(
-                "Das ist ein ganzes Profil. Dafür gibt es „Importieren“ in der Profilliste.".into(),
+                t("This is a whole profile. Use “Import” in the profile list for that.").into(),
             );
         }
         Some(t) if !t.is_empty() => t.to_owned(),
-        _ => return Err("Der Schlüssel PayloadType fehlt.".into()),
+        _ => return Err(t("The PayloadType key is missing.").into()),
     };
     Ok((payload_type, dict))
 }
 
-/// Die Platzhalter `{{name}}` in einem Text, in der Reihenfolge ihres Auftretens.
+/// The placeholders `{{name}}` in a text, in order of appearance.
 pub fn placeholders(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = text;
@@ -832,7 +850,7 @@ pub fn placeholders(text: &str) -> Vec<&str> {
     found
 }
 
-/// Namen von Platzhaltern: Kleinbuchstaben, Ziffern und Unterstrich, höchstens 30 Zeichen.
+/// Placeholder names: lowercase letters, digits and underscore, at most 30 characters.
 pub fn valid_variable(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 30
@@ -841,7 +859,7 @@ pub fn valid_variable(key: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// Ersetzt Platzhalter durch die Werte einer Variante. Unbekannte bleiben stehen.
+/// Replaces placeholders with the values of a variant. Unknown ones are left as they are.
 pub fn fill(text: &str, values: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -872,18 +890,24 @@ fn check_text(
     let text = match given {
         None => return Ok(None),
         Some(Value::String(s)) => s.trim(),
-        Some(_) => return Err(error(field, "Text erwartet.")),
+        Some(_) => return Err(error(field, t("Text expected."))),
     };
     if text.is_empty() {
         return Ok(None);
     }
     if text.len() > max {
-        return Err(error(field, format!("Höchstens {max} Zeichen.")));
+        return Err(error(
+            field,
+            tf("At most {max} characters.", &[("max", &max)]),
+        ));
     }
     if text.chars().any(char::is_control) {
-        return Err(error(field, "Enthält unzulässige Steuerzeichen."));
+        return Err(error(
+            field,
+            t("Contains control characters that are not allowed."),
+        ));
     }
-    // Mit Platzhalter steht der endgültige Wert erst je Variante fest.
+    // With a placeholder the final value is only known per variant.
     if !placeholders(text).is_empty() {
         return Ok(Some(json!(text)));
     }
@@ -899,11 +923,11 @@ fn check_text(
         Format::HttpUrl => {
             let ok = url::Url::parse(text)
                 .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some());
-            (!ok).then_some("Vollständige Adresse mit http:// oder https:// erwartet.")
+            (!ok).then_some("Full address with http:// or https:// expected.")
         }
         Format::Url => url::Url::parse(text)
             .is_err()
-            .then_some("Vollständige Adresse erwartet, zum Beispiel https://example.org."),
+            .then_some("Full address expected, for example https://example.org."),
         Format::Email => {
             let ok = match text.split_once('@') {
                 Some((local, domain)) => {
@@ -914,11 +938,11 @@ fn check_text(
                 }
                 None => false,
             };
-            (!ok).then_some("Keine gültige E-Mail-Adresse.")
+            (!ok).then_some("Not a valid email address.")
         }
     };
     match problem {
-        Some(message) => Err(error(field, message)),
+        Some(message) => Err(error(field, t(message))),
         None => Ok(Some(json!(text))),
     }
 }
@@ -933,7 +957,7 @@ fn check_list(
         None => return Ok(None),
         Some(Value::Array(items)) => items.clone(),
         Some(Value::String(text)) => text.lines().map(|l| json!(l)).collect(),
-        Some(_) => return Err(error(field, "Liste erwartet.")),
+        Some(_) => return Err(error(field, t("List expected."))),
     };
     let mut out = Vec::new();
     for item in &items {
@@ -944,7 +968,10 @@ fn check_list(
         }
     }
     if out.len() > max_items {
-        return Err(error(field, format!("Höchstens {max_items} Einträge.")));
+        return Err(error(
+            field,
+            tf("At most {max} entries.", &[("max", &max_items)]),
+        ));
     }
     Ok((!out.is_empty()).then_some(Value::Array(out)))
 }
@@ -966,7 +993,10 @@ fn check_number(
         Some(n) if (min..=max).contains(&n) => Ok(Some(json!(n))),
         _ => Err(error(
             field,
-            format!("Ganze Zahl zwischen {min} und {max} erwartet."),
+            tf(
+                "Whole number between {min} and {max} expected.",
+                &[("min", &min), ("max", &max)],
+            ),
         )),
     }
 }
@@ -975,13 +1005,13 @@ fn clean_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let clean: String = base.chars().filter(|c| !c.is_control()).take(100).collect();
     if clean.trim().is_empty() {
-        "datei".into()
+        t("file").to_owned()
     } else {
         clean.trim().to_owned()
     }
 }
 
-/// Prüft eine hochgeladene Datei (`{name, data}` mit Base64) und liefert Name und Base64 des Inhalts.
+/// Validates an uploaded file (`{name, data}` with Base64) and returns the name and the Base64 of the content.
 fn check_file(
     field: &Field,
     value: &Value,
@@ -992,14 +1022,17 @@ fn check_file(
     let data = value
         .get("data")
         .and_then(Value::as_str)
-        .ok_or_else(|| error(field, "Datei fehlt."))?;
+        .ok_or_else(|| error(field, t("File is missing.")))?;
     let mut bytes = STANDARD
         .decode(data)
-        .map_err(|_| error(field, "Die Datei konnte nicht gelesen werden."))?;
+        .map_err(|_| error(field, t("The file could not be read.")))?;
     if bytes.len() > max_bytes {
         return Err(error(
             field,
-            format!("Die Datei ist größer als {} kB.", max_bytes / 1024),
+            tf(
+                "The file is larger than {size} kB.",
+                &[("size", &(max_bytes / 1024))],
+            ),
         ));
     }
     let ok = match format {
@@ -1017,17 +1050,17 @@ fn check_file(
     };
     if !ok {
         let expected = match format {
-            FileFormat::Certificate => "Kein Zertifikat im DER- oder PEM-Format.",
-            FileFormat::Pkcs12 => "Keine PKCS#12-Datei.",
-            FileFormat::Png => "Kein PNG-Bild.",
-            FileFormat::Font => "Keine Schrift im Format TrueType oder OpenType.",
+            FileFormat::Certificate => "Not a certificate in DER or PEM format.",
+            FileFormat::Pkcs12 => "Not a PKCS#12 file.",
+            FileFormat::Png => "Not a PNG image.",
+            FileFormat::Font => "Not a font in TrueType or OpenType format.",
         };
-        return Err(error(field, expected));
+        return Err(error(field, t(expected)));
     }
     Ok((clean_file_name(name), STANDARD.encode(bytes)))
 }
 
-/// Holt das erste Zertifikat aus einer PEM-Datei.
+/// Extracts the first certificate from a PEM file.
 fn pem_certificate(bytes: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(bytes).ok()?;
     let start = text.find("-----BEGIN CERTIFICATE-----")? + "-----BEGIN CERTIFICATE-----".len();
@@ -1047,7 +1080,7 @@ mod tests {
         value.as_object().unwrap().clone()
     }
 
-    /// Die meisten Prüfungen brauchen keine Verweise auf andere Inhalte.
+    /// Most checks need no references to other payloads.
     fn check(
         kind: &Kind,
         fields: &Map<String, Value>,
@@ -1062,39 +1095,43 @@ mod tests {
     }
 
     #[test]
-    fn arten_sind_stimmig() {
+    fn kinds_are_consistent() {
         let mut ids = HashSet::new();
         for kind in kinds() {
-            assert!(ids.insert(kind.id), "doppelte Art {}", kind.id);
+            assert!(ids.insert(kind.id), "duplicate kind {}", kind.id);
             let mut keys = HashSet::new();
             for (i, field) in kind.fields.iter().enumerate() {
                 assert!(
                     keys.insert(field.key),
-                    "{}: doppeltes Feld {}",
+                    "{}: duplicate field {}",
                     kind.id,
                     field.key
                 );
                 if let Some((other, _)) = field.show_if {
-                    // Die Bedingung muss auf ein früheres Feld zeigen, sonst ist sie beim Prüfen noch unbekannt.
+                    // The condition must point to an earlier field, otherwise it is still unknown during validation.
                     assert!(
                         kind.fields[..i].iter().any(|f| f.key == other),
-                        "{}: {} hängt von späterem Feld ab",
+                        "{}: {} depends on a later field",
                         kind.id,
                         field.key
                     );
                 }
             }
-            assert!(keys.contains(kind.summary), "{}: Titel-Feld fehlt", kind.id);
+            assert!(
+                keys.contains(kind.summary),
+                "{}: summary field is missing",
+                kind.id
+            );
             let mut paths = HashSet::new();
             for field in &kind.fields {
                 if let Some(path) = field.plist {
-                    assert!(paths.insert(path), "{}: Schlüssel {path} doppelt", kind.id);
+                    assert!(paths.insert(path), "{}: duplicate key {path}", kind.id);
                 }
                 if let Input::Ref { kinds } = field.input {
                     for target in kinds {
                         assert!(
                             super::kind(target).is_some(),
-                            "{}: Art {target} fehlt",
+                            "{}: kind {target} is missing",
                             kind.id
                         );
                     }
@@ -1103,7 +1140,7 @@ mod tests {
             for (path, _) in &kind.fixed {
                 assert!(
                     paths.insert(path),
-                    "{}: fester Schlüssel {path} doppelt",
+                    "{}: duplicate fixed key {path}",
                     kind.id
                 );
             }
@@ -1112,23 +1149,23 @@ mod tests {
     }
 
     #[test]
-    fn listen_und_verweise() {
+    fn lists_and_references() {
         let dns = kind("dns").unwrap();
         let ok = check(
             dns,
-            &obj(json!({ "protocol": "TLS", "server_name": "dns.example.org", "server_url": "wirkt nicht",
+            &obj(json!({ "protocol": "TLS", "server_name": "dns.example.org", "server_url": "has no effect",
                          "addresses": " 192.0.2.1 \n\n192.0.2.1\n2001:db8::1 ", "match_domains": [] })),
             &Map::new(),
             &HashSet::new(),
         )
         .unwrap();
-        // Text mit Zeilen wird zur Liste, ohne Leerzeilen und Dubletten; eine leere Liste entfällt.
+        // Text with lines becomes a list, without empty lines and duplicates; an empty list is dropped.
         assert_eq!(ok.fields["addresses"], json!(["192.0.2.1", "2001:db8::1"]));
         assert!(!ok.fields.contains_key("match_domains"));
         assert!(!ok.fields.contains_key("server_url"));
         let bad = check(
             dns,
-            &obj(json!({ "protocol": "TLS", "addresses": ["kein host!"] })),
+            &obj(json!({ "protocol": "TLS", "addresses": ["not a host!"] })),
             &Map::new(),
             &HashSet::new(),
         )
@@ -1136,7 +1173,7 @@ mod tests {
         assert_eq!(fields_of(bad), ["server_name", "addresses"]);
 
         let vpn = kind("vpn_ikev2").unwrap();
-        let base = json!({ "name": "Büro", "server": "vpn.example.org", "remote_id": "vpn.example.org",
+        let base = json!({ "name": "Office", "server": "vpn.example.org", "remote_id": "vpn.example.org",
                            "local_id": "erika", "auth": "Certificate", "identity": "U-1" });
         let others = [
             ("U-1".to_owned(), "identity".to_owned()),
@@ -1151,7 +1188,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ok.fields["identity"], "U-1");
-        // Ein Verweis auf die falsche Art oder ins Leere zählt nicht; als Pflichtfeld fehlt er dann.
+        // A reference to the wrong kind or to nothing does not count; as a required field it is then missing.
         let mut wrong = obj(base);
         wrong.insert("identity".into(), json!("U-2"));
         let errors = super::check(vpn, &wrong, &Map::new(), &HashSet::new(), &others).unwrap_err();
@@ -1162,36 +1199,36 @@ mod tests {
     }
 
     #[test]
-    fn mail_pflichtfelder_und_voreinstellungen() {
+    fn mail_required_fields_and_defaults() {
         let kind = kind("mail").unwrap();
         let errors = check(kind, &Map::new(), &Map::new(), &HashSet::new()).unwrap_err();
         assert_eq!(fields_of(errors), ["in_host", "out_host"]);
 
         let ok = check(
             kind,
-            &obj(json!({ "in_host": " imap.example.org ", "out_host": "smtp.example.org", "unbekannt": 1 })),
-            &obj(json!({ "in_password": "geheim", "out_password": "wirkt nicht" })),
+            &obj(json!({ "in_host": " imap.example.org ", "out_host": "smtp.example.org", "unknown": 1 })),
+            &obj(json!({ "in_password": "secret", "out_password": "has no effect" })),
             &HashSet::new(),
         )
         .unwrap();
         assert_eq!(ok.fields["in_host"], "imap.example.org");
-        // Die Voreinstellung eines Ports füllt nur das Formular vor; ohne Angabe gilt der Standard des Geräts.
+        // The default of a port only prefills the form; without a value the device's default applies.
         assert!(!ok.fields.contains_key("in_port"));
         assert_eq!(ok.fields["out_same_password"], true);
         assert_eq!(ok.fields["account_type"], "EmailTypeIMAP");
-        assert!(!ok.fields.contains_key("unbekannt"));
-        // Das Ausgangspasswort ist ausgeblendet, solange das Eingangspasswort mitgilt.
+        assert!(!ok.fields.contains_key("unknown"));
+        // The outgoing password is hidden as long as the incoming password is used for both.
         assert_eq!(ok.set.keys().collect::<Vec<_>>(), ["in_password"]);
     }
 
     #[test]
-    fn formate_werden_geprueft() {
+    fn formats_are_validated() {
         let kind = kind("mail").unwrap();
         let errors = check(
             kind,
             &obj(json!({
                 "in_host": "https://imap.example.org/", "out_host": "smtp.example.org",
-                "email": "kein-at", "in_port": 70000, "account_type": "EmailTypeFax", "in_ssl": "ja"
+                "email": "no-at", "in_port": 70000, "account_type": "EmailTypeFax", "in_ssl": "yes"
             })),
             &Map::new(),
             &HashSet::new(),
@@ -1202,10 +1239,10 @@ mod tests {
             ["email", "account_type", "in_host", "in_port", "in_ssl"]
         );
 
-        let abo = super::kind("subscribed_calendar").unwrap();
+        let subscription = super::kind("subscribed_calendar").unwrap();
         assert!(
             check(
-                abo,
+                subscription,
                 &obj(json!({ "url": "webcal.example.org/a.ics" })),
                 &Map::new(),
                 &HashSet::new()
@@ -1214,7 +1251,7 @@ mod tests {
         );
         assert!(
             check(
-                abo,
+                subscription,
                 &obj(json!({ "url": "https://example.org/a.ics" })),
                 &Map::new(),
                 &HashSet::new()
@@ -1224,7 +1261,7 @@ mod tests {
     }
 
     #[test]
-    fn geheimnis_behalten_setzen_loeschen() {
+    fn secret_keep_set_delete() {
         let kind = kind("caldav").unwrap();
         let fields = obj(json!({ "host": "dav.example.org" }));
         let stored = HashSet::from(["password".to_owned()]);
@@ -1233,11 +1270,11 @@ mod tests {
         assert!(keep.set.is_empty() && keep.clear.is_empty());
         let empty = check(kind, &fields, &obj(json!({ "password": "" })), &stored).unwrap();
         assert!(empty.set.is_empty() && empty.clear.is_empty());
-        let set = check(kind, &fields, &obj(json!({ "password": "neu" })), &stored).unwrap();
-        assert_eq!(set.set["password"], "neu");
+        let set = check(kind, &fields, &obj(json!({ "password": "new" })), &stored).unwrap();
+        assert_eq!(set.set["password"], "new");
         let clear = check(kind, &fields, &obj(json!({ "password": null })), &stored).unwrap();
         assert_eq!(clear.clear, ["password"]);
-        // Ein Geheimnis steht nie in den gewöhnlichen Feldern, auch wenn es dort geschickt wird.
+        // A secret never ends up in the ordinary fields, even when it is sent there.
         let smuggled = check(
             kind,
             &obj(json!({ "host": "dav.example.org", "password": "x" })),
@@ -1249,12 +1286,12 @@ mod tests {
     }
 
     #[test]
-    fn wlan_passwort_nur_mit_verschluesselung() {
+    fn wifi_password_only_with_encryption() {
         let kind = kind("wifi").unwrap();
         let short = check(
             kind,
-            &obj(json!({ "ssid": "Zuhause" })),
-            &obj(json!({ "password": "kurz" })),
+            &obj(json!({ "ssid": "Home" })),
+            &obj(json!({ "password": "short" })),
             &HashSet::new(),
         );
         assert_eq!(fields_of(short.unwrap_err()), ["password"]);
@@ -1262,7 +1299,7 @@ mod tests {
         let stored = HashSet::from(["password".to_owned()]);
         let open = check(
             kind,
-            &obj(json!({ "ssid": "Gast", "encryption": "None" })),
+            &obj(json!({ "ssid": "Guest", "encryption": "None" })),
             &Map::new(),
             &stored,
         )
@@ -1282,14 +1319,14 @@ mod tests {
     }
 
     #[test]
-    fn zertifikat_pem_wird_der() {
+    fn certificate_pem_becomes_der() {
         let kind = kind("certificate").unwrap();
         let der = [0x30u8, 0x03, 0x02, 0x01, 0x01];
         let pem = format!(
             "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n",
             STANDARD.encode(der)
         );
-        let file = json!({ "name": "C:\\pfad\\ca.pem", "data": STANDARD.encode(pem) });
+        let file = json!({ "name": "C:\\path\\ca.pem", "data": STANDARD.encode(pem) });
         let ok = check(
             kind,
             &obj(json!({ "content": file })),
@@ -1301,7 +1338,7 @@ mod tests {
         assert_eq!(ok.fields["content"]["data"], STANDARD.encode(der));
         assert_eq!(kind.payload_type(&ok.fields), "com.apple.security.root");
 
-        let junk = json!({ "name": "x.cer", "data": STANDARD.encode("kein zertifikat") });
+        let junk = json!({ "name": "x.cer", "data": STANDARD.encode("not a certificate") });
         assert!(
             check(
                 kind,
@@ -1315,9 +1352,9 @@ mod tests {
     }
 
     #[test]
-    fn identitaet_inhalt_ist_geheim() {
+    fn identity_content_is_secret() {
         let kind = kind("identity").unwrap();
-        let file = json!({ "name": "ich.p12", "data": STANDARD.encode([0x30u8, 0x00]) });
+        let file = json!({ "name": "me.p12", "data": STANDARD.encode([0x30u8, 0x00]) });
         let ok = check(
             kind,
             &Map::new(),
@@ -1325,20 +1362,20 @@ mod tests {
             &HashSet::new(),
         )
         .unwrap();
-        assert_eq!(ok.fields["content"], json!({ "name": "ich.p12" }));
+        assert_eq!(ok.fields["content"], json!({ "name": "me.p12" }));
         assert!(ok.set.contains_key("content"));
 
-        // Beim nächsten Speichern ohne neue Datei bleibt der Inhalt, und er ist weiter Pflicht.
+        // On the next save without a new file the content stays, and it is still required.
         let stored = HashSet::from(["content".to_owned()]);
         let again = check(
             kind,
-            &obj(json!({ "content": { "name": "ich.p12" } })),
+            &obj(json!({ "content": { "name": "me.p12" } })),
             &Map::new(),
             &stored,
         )
         .unwrap();
         assert!(again.set.is_empty());
-        assert_eq!(again.fields["content"]["name"], "ich.p12");
+        assert_eq!(again.fields["content"]["name"], "me.p12");
         assert!(check(kind, &Map::new(), &obj(json!({ "content": null })), &stored).is_err());
     }
 }

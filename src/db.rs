@@ -1,4 +1,4 @@
-//! SQLite-Verbindung und Migrationen.
+//! SQLite connection and migrations.
 
 use std::{path::Path, str::FromStr, time::Duration};
 
@@ -12,7 +12,7 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 pub async fn open(data_dir: &Path) -> Result<SqlitePool> {
     std::fs::create_dir_all(data_dir)
-        .with_context(|| format!("Datenordner {} anlegen", data_dir.display()))?;
+        .with_context(|| format!("create data directory {}", data_dir.display()))?;
     let options = SqliteConnectOptions::new()
         .filename(data_dir.join("mopo.sqlite"))
         .create_if_missing(true)
@@ -24,14 +24,14 @@ pub async fn open(data_dir: &Path) -> Result<SqlitePool> {
         .max_connections(5)
         .connect_with(options)
         .await?;
-    MIGRATOR.run(&pool).await.context("Migrationen ausführen")?;
+    MIGRATOR.run(&pool).await.context("run migrations")?;
     Ok(pool)
 }
 
-/// Datenbank im Arbeitsspeicher, für Tests.
+/// In-memory database, for tests.
 pub async fn open_in_memory() -> Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
-    // Eine einzige Verbindung, sonst sähe jede Verbindung ihre eigene leere Datenbank.
+    // A single connection, otherwise every connection would see its own empty database.
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)

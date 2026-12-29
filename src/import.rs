@@ -1,8 +1,8 @@
-//! Import vorhandener `.mobileconfig`-Dateien.
+//! Import of existing `.mobileconfig` files.
 //!
-//! Jeder Payload wird, wenn möglich, zu einem Formular-Inhalt. Maßgeblich ist die Gegenprobe: Erzeugt
-//! Mopo aus dem übernommenen Inhalt nicht wieder alle Schlüssel des Originals mit denselben Werten,
-//! bleibt der Payload unverändert als roher Inhalt erhalten. So geht beim Import nichts verloren.
+//! Each payload becomes a form payload where possible. The round trip decides: if Mopo does not
+//! reproduce every key of the original with the same value from what it took over, the payload is
+//! kept unchanged as a raw payload. That way nothing is lost on import.
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,6 +17,7 @@ use crate::{
     AppState, audit,
     crypto::new_uuid,
     error::ApiError,
+    i18n::{t, tf},
     payloads::{self, Encode, Field, FieldError, Input, Kind},
     profiles::{self, ProfileInput},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot},
@@ -27,7 +28,7 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/profiles/import", post(import))
 }
 
-/// Schlüssel, die jeder Payload trägt und die Mopo selbst setzt.
+/// Keys that every payload carries and that Mopo sets itself.
 const META: &[&str] = &[
     "PayloadType",
     "PayloadVersion",
@@ -39,11 +40,11 @@ const META: &[&str] = &[
     "PayloadCertificateFileName",
 ];
 
-/// Schlüssel, die Mopo aus anderen Angaben ableitet und die im Original fehlen dürfen.
+/// Keys that Mopo derives from other settings and that may be absent in the original.
 const DERIVED: &[&str] = &["SubCalAccountUseSSL"];
 
-/// Was Apple annimmt, wenn ein Ja/Nein-Schlüssel fehlt, sofern es „Ja“ ist. Alle anderen gelten als „Nein“.
-/// Quelle: `default` im Schema `apple/device-management`, Stand Dezember 2026.
+/// What Apple assumes when a yes/no key is absent, where that is “yes”. All others count as “no”.
+/// Source: `default` in the `apple/device-management` schema, as of December 2026.
 fn absent_means_true(kind: &Kind, field: &Field) -> bool {
     let key = field.plist.unwrap_or("");
     kind.id == "restrictions" && (key.starts_with("allow") || key.starts_with("safariAllow"))
@@ -64,7 +65,7 @@ fn absent_means_true(kind: &Kind, field: &Field) -> bool {
 }
 
 fn file_bytes(data: &[u8]) -> Result<Dictionary, String> {
-    // Ein signiertes Profil ist ein CMS-Umschlag; das eigentliche Profil steht als Klartext darin.
+    // A signed profile is a CMS envelope; the actual profile sits inside it as plain text.
     let start = data
         .windows(5)
         .position(|w| w == b"<?xml")
@@ -72,20 +73,20 @@ fn file_bytes(data: &[u8]) -> Result<Dictionary, String> {
     let end = data.windows(8).rposition(|w| w == b"</plist>");
     let xml = match (start, end) {
         (Some(start), Some(end)) if start < end => &data[start..end + 8],
-        _ => return Err("Die Datei enthält kein Profil im XML-Format.".into()),
+        _ => return Err(t("The file does not contain a profile in XML format.").into()),
     };
     let root = Plist::from_reader_xml(xml)
-        .map_err(|e| format!("Die Datei ist kein gültiges Profil: {e}"))?
+        .map_err(|e| tf("The file is not a valid profile: {error}", &[("error", &e)]))?
         .into_dictionary()
-        .ok_or("Die Datei ist kein gültiges Profil.")?;
+        .ok_or_else(|| t("The file is not a valid profile."))?;
     if root.contains_key("EncryptedPayloadContent") {
-        return Err("Verschlüsselte Profile lassen sich nicht importieren.".into());
+        return Err(t("Encrypted profiles cannot be imported.").into());
     }
     if root.get("PayloadType").and_then(Plist::as_string) != Some("Configuration") {
-        return Err(
-            "Die Datei ist kein Konfigurationsprofil (PayloadType ist nicht „Configuration“)."
-                .into(),
-        );
+        return Err(t(
+            "The file is not a configuration profile (PayloadType is not “Configuration”).",
+        )
+        .into());
     }
     Ok(root)
 }
@@ -103,7 +104,7 @@ fn get<'a>(dict: &'a Dictionary, path: &str) -> Option<&'a Plist> {
     Some(current)
 }
 
-/// Alle Blätter eines Payloads als Pfad → Wert. Listen aus einfachen Werten zählen als ein Blatt.
+/// All leaves of a payload as path → value. Lists of simple values count as one leaf.
 fn leaves(value: &Plist, path: String, out: &mut HashMap<String, Plist>) {
     match value {
         Plist::Dictionary(dict) => {
@@ -156,7 +157,7 @@ fn kind_for(dict: &Dictionary) -> Option<&'static Kind> {
     payloads::kind(id)
 }
 
-/// Liest die Felder einer Art aus dem Original. Verweise zeigen noch auf die UUIDs der Datei.
+/// Reads the fields of a kind from the original. References still point to the UUIDs of the file.
 fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<String, Value>) {
     let mut fields = Map::new();
     let mut secrets = Map::new();
@@ -230,7 +231,7 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
             }
         }
     }
-    // „Automatisch verbinden“ hat keinen eigenen Schlüssel, sondern setzt zwei.
+    // “Connect automatically” has no key of its own; it sets two.
     if let Some(section) = match kind.id {
         "vpn_ikev2" => Some("IKEv2"),
         "wireguard" => Some("VPN"),
@@ -244,14 +245,14 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
     (fields, secrets)
 }
 
-/// Ein Inhalt, bereit zum Speichern.
+/// A payload, ready to be stored.
 struct Ready {
     kind: &'static Kind,
     uuid: String,
     checked: payloads::Checked,
 }
 
-/// Versucht, einen Payload als Formular-Inhalt zu übernehmen. `None`, wenn dabei etwas verloren ginge.
+/// Tries to take a payload over as a form payload. `None` if something would be lost.
 fn as_form(
     dict: &Dictionary,
     uuid: &str,
@@ -270,7 +271,7 @@ fn as_form(
     }
     let checked = payloads::check(kind, &fields, &secrets, &HashSet::new(), others).ok()?;
 
-    // Gegenprobe: aus dem Übernommenen wieder ein Payload, verglichen Blatt für Blatt.
+    // Round trip: render a payload from what was taken over and compare leaf by leaf.
     let snapshot = Snapshot {
         name: String::new(),
         description: String::new(),
@@ -297,7 +298,7 @@ fn as_form(
         .first()?;
 
     let (mut original, mut produced) = (HashMap::new(), HashMap::new());
-    // Verweise im Original auf die neuen UUIDs umschreiben, damit der Vergleich stimmt.
+    // Rewrite references in the original to the new UUIDs so that the comparison holds.
     let mut source = Plist::Dictionary(dict.clone());
     rewrite_uuids(&mut source, remap);
     leaves(&source, String::new(), &mut original);
@@ -309,7 +310,7 @@ fn as_form(
     {
         return None;
     }
-    // Was Mopo zusätzlich schreibt, darf nur eine Voreinstellung sein, die am Gerät nichts ändert.
+    // Anything Mopo writes in addition must be a default that changes nothing on the device.
     let harmless: HashSet<&str> = kind
         .fields
         .iter()
@@ -352,21 +353,21 @@ fn as_raw(
     let mut xml = Vec::new();
     source
         .to_writer_xml(&mut xml)
-        .context("Payload als XML schreiben")?;
+        .context("writing the payload as XML")?;
     let name = dict
         .get("PayloadDisplayName")
         .and_then(Plist::as_string)
         .or_else(|| dict.get("PayloadType").and_then(Plist::as_string))
         .unwrap_or("Payload");
     let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect();
-    let kind = payloads::kind("raw").context("Art raw fehlt")?;
+    let kind = payloads::kind("raw").context("kind raw is missing")?;
     let checked = payloads::check(
         kind,
         &json!({ "name": name })
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        &json!({ "xml": String::from_utf8(xml).context("XML ist kein UTF-8")? })
+        &json!({ "xml": String::from_utf8(xml).context("XML is not UTF-8")? })
             .as_object()
             .cloned()
             .unwrap_or_default(),
@@ -383,14 +384,14 @@ fn as_raw(
 
 #[derive(Debug, Deserialize)]
 struct ImportInput {
-    /// `{name, data}` mit dem Inhalt als Base64.
+    /// `{name, data}` with the content as Base64.
     file: Value,
 }
 
 #[derive(Debug, Serialize)]
 struct Imported {
     title: String,
-    /// `form`: als Formular übernommen; `raw`: unverändert als roher Inhalt.
+    /// `form`: taken over as a form; `raw`: unchanged as a raw payload.
     mode: &'static str,
 }
 
@@ -419,7 +420,7 @@ async fn import(
         .get("data")
         .and_then(Value::as_str)
         .and_then(|d| STANDARD.decode(d).ok())
-        .ok_or_else(|| invalid("Datei fehlt."))?;
+        .ok_or_else(|| invalid(t("File is missing.")))?;
     let root = file_bytes(&data).map_err(invalid)?;
     let text = |key: &str| {
         root.get(key)
@@ -433,14 +434,14 @@ async fn import(
         .map(|items| items.iter().filter_map(Plist::as_dictionary).collect())
         .unwrap_or_default();
     if content.is_empty() {
-        return Err(invalid("Das Profil enthält keine Inhalte."));
+        return Err(invalid(t("The profile contains no payloads.")));
     }
     if content.len() > 100 {
-        return Err(invalid("Das Profil enthält mehr als 100 Inhalte."));
+        return Err(invalid(t("The profile contains more than 100 payloads.")));
     }
 
     let name = match text("PayloadDisplayName") {
-        n if n.trim().is_empty() => "Importiertes Profil".to_owned(),
+        n if n.trim().is_empty() => t("Imported profile").to_owned(),
         n => n.trim().chars().take(100).collect(),
     };
     let consent = root
@@ -453,7 +454,7 @@ async fn import(
         name: name.clone(),
         description: text("PayloadDescription").chars().take(1000).collect(),
         organization: text("PayloadOrganization").chars().take(100).collect(),
-        // Ein Datum zum Entfernen übernimmt der Import nicht: Es wäre oft schon vorbei.
+        // The import does not take over a removal date: it would often be in the past already.
         removal_date: None,
         consent_text: consent.chars().take(2000).collect(),
     }
@@ -461,8 +462,8 @@ async fn import(
 
     let mut tx = state.db.begin().await?;
     let (id, _) = profiles::insert_profile(&mut tx, &state, &profile).await?;
-    // Kennung und UUID des Originals bleiben, wenn sie frei sind: Dann ersetzt das Profil aus Mopo
-    // am Gerät das bisherige, statt daneben zu liegen.
+    // Identifier and UUID of the original are kept if they are free: then the profile from Mopo
+    // replaces the existing one on the device instead of sitting next to it.
     let (identifier, uuid) = (
         text("PayloadIdentifier"),
         text("PayloadUUID").to_uppercase(),
@@ -486,7 +487,7 @@ async fn import(
         kept_identity = done.rows_affected() == 1;
     }
 
-    // UUIDs der Inhalte bleiben ebenfalls, soweit gültig und frei; Verweise ziehen mit.
+    // UUIDs of the payloads are kept too, where valid and free; references follow.
     let mut remap: HashMap<String, String> = HashMap::new();
     let mut uuids = Vec::new();
     let mut seen = HashSet::new();
@@ -553,9 +554,9 @@ async fn import(
         &state.db,
         &user.name,
         Some((id, &name)),
-        &format!(
-            "Aus Datei importiert: {} Inhalte, davon {raw} unverändert als XML",
-            report.len()
+        &tf(
+            "Imported from file: {count} payloads, {raw} of them unchanged as XML",
+            &[("count", &report.len()), ("raw", &raw)],
         ),
     )
     .await;

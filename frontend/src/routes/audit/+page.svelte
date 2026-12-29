@@ -1,27 +1,27 @@
 <script lang="ts">
 	import { formatTime } from '#lib';
+	import { t } from '#lib/i18n.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 </script>
 
-<h1>Protokoll</h1>
+<h1>{t('Audit log')}</h1>
 
 {#if data.denied}
-	<p class="card" role="alert">Bitte melde dich an.</p>
+	<p class="card" role="alert">{t('Please sign in.')}</p>
 {:else}
 	<p class="muted">
-		Wer wann was geändert, veröffentlicht oder geladen hat; die neuesten 300 Einträge. Passwörter
-		und die Adressen von Links stehen hier nie.
-		{#if data.filtered}<a href="/protokoll">Alle Profile anzeigen</a>{/if}
+		{t('Who changed, published or downloaded what and when; the latest 300 entries. Passwords and the URLs of links never appear here.')}
+		{#if data.filtered}<a href="/audit">{t('Show all profiles')}</a>{/if}
 	</p>
 	<div class="card table-wrap">
 		{#if data.entries.length === 0}
-			<p class="muted">Noch keine Einträge.</p>
+			<p class="muted">{t('No entries yet.')}</p>
 		{:else}
 			<table>
 				<thead>
-					<tr><th>Zeit</th><th>Wer</th><th>Profil</th><th>Was</th></tr>
+					<tr><th>{t('Time')}</th><th>{t('Who')}</th><th>{t('Profile')}</th><th>{t('What')}</th></tr>
 				</thead>
 				<tbody>
 					{#each data.entries as entry (entry.id)}

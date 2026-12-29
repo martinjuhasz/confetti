@@ -1,102 +1,161 @@
 # Mopo
 
-Portal für iOS-Konfigurationsprofile: Profile pflegen und per Link oder per MDM auf iPhone und iPad bringen.
-Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 4 (Profile pflegen und veröffentlichen, Auslieferung per Link, Protokoll, 22 Profilarten, rohe Payloads, Import, Versionsvergleich, Varianten). Mopo ist ein reines Admin-Werkzeug: Rollen und Leser gibt es nicht.
+Set up your iPhone and iPad for the services you host yourself, without typing server names and passwords into
+Settings on every device.
 
-## Aufbau
+If you run your own mail server, Nextcloud or Radicale for calendars and contacts, a WireGuard endpoint, a
+private CA, and you do not use iCloud, every new phone in the household means the same half hour of tapping
+through account forms. And when a password or a hostname changes, you do it again on each device.
 
-- `src/`: Rust-Dienst (axum, SQLite über sqlx). Liefert die JSON-Schnittstelle unter `/api`, die Anmeldung unter `/auth` und die eingebettete Oberfläche.
-  - `payloads.rs` und `payloads/more.rs`: die Payload-Arten als Feldlisten. Daraus entstehen Formular, Prüfung und die Schlüssel im Profil.
-  - `render.rs`: erzeugt die `.mobileconfig`. `profiles.rs`: Ablage und Schnittstelle. `crypto.rs`: Verschlüsselung.
-  - `delivery.rs`: Download-Links und Anleitungsseite. `audit.rs`: Protokoll.
-- `migrations/`: Datenbankschema, wird beim Start angewendet.
-- `frontend/`: Oberfläche (Svelte 5, SvelteKit als reine Browser-Anwendung). Der Build landet in `frontend/build` und wird ins Binary eingebettet.
-- `tests/`: Tests über die ganze Router-Kette mit einer Datenbank im Arbeitsspeicher.
+Mopo is a small web portal for exactly that. You describe the accounts and settings once, in forms. Mopo turns
+them into a configuration profile (`.mobileconfig`), the format iOS itself uses for this, and gives you a link
+with a QR code. Scan it, install the profile, done: mail, calendars, contacts, Wi-Fi, VPN and certificates are
+set up in one go. Change something later, publish, install again through the same link, and the new version
+replaces the old one.
 
-## Anmeldung
+It is one container: a Rust service with an embedded Svelte interface, SQLite for storage, and the OpenID
+Connect provider you already run (Pocket ID, Authentik, Keycloak, …) for sign-in.
 
-Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Hinein kommt nur, wer in der Gruppe aus
-`MOPO_OIDC_ADMIN_GROUP` (Voreinstellung `mopo-admins`) ist; alle anderen werden abgewiesen und bekommen weder Nutzer
-noch Sitzung. Jeder angemeldete Nutzer darf alles. Geprüft wird bei der Anmeldung: Wer die Gruppe verliert, behält
-eine laufende Sitzung bis zu ihrem Ablauf (höchstens sieben Tage).
+## What it is for
 
-## Profile, Versionen und Geheimnisse
+- **A new phone.** One profile per person with mail, CalDAV, CardDAV and the home Wi-Fi instead of four account
+  forms.
+- **The whole family from one profile.** Write `{{username}}` and `{{password}}` into the fields and give each
+  person their own values. Mopo calls these variants.
+- **Things iOS has no form for.** A root certificate of your own CA, a WireGuard tunnel, encrypted DNS pointing
+  at your resolver, a home-screen icon for a self-hosted web app.
+- **Changes.** A new mail server or a rotated password is one edit and one tap per device, and the old account
+  does not linger next to the new one.
+- **Profiles you already have.** Import an existing `.mobileconfig`, from Apple Configurator or from a provider,
+  and keep maintaining it in Mopo.
 
-- Bearbeitet wird der Entwurf eines Profils. „Veröffentlichen“ erzeugt die nächste, unveränderliche Version;
-  nur Versionen lassen sich laden. Bezeichner und UUIDs bleiben gleich, damit eine neue Version am Gerät die alte ersetzt.
-- Unterstützte Arten, alle ohne MDM und ohne Betreuung installierbar:
-  - Konten: Mail, CalDAV, CardDAV, Kalender-Abo, Exchange, LDAP, Google.
-  - Netz: WLAN (gemeinsames Passwort oder 802.1X), VPN (IKEv2, IPsec, L2TP, WireGuard), verschlüsseltes DNS, Mobilfunk-APN.
-  - Zertifikate: Zertifikat, Identität (PKCS#12). WLAN und VPN verweisen darauf; beim Duplizieren ziehen die Verweise mit.
-  - Gerät: Web-Clip, Code-Richtlinie, Einschränkungen (der unbetreut gültige Teil), Schrift, AirPrint-Drucker.
-  Die Schlüsselnamen folgen Apples Schema (`apple/device-management`, Stand Dezember 2026).
-- Am Profil selbst: Hinweistext vor der Installation (`ConsentText`) und ein Tag, an dem das Gerät das Profil
-  von selbst entfernt (`RemovalDate`).
-- Eigener Payload (XML): für alles, wofür es kein Formular gibt. Das `<dict>` eines Payloads wird unverändert
-  übernommen und wie ein Passwort verschlüsselt gespeichert; Kennung und UUID setzt Mopo.
-- Import: Eine vorhandene `.mobileconfig` (auch signiert, nicht verschlüsselt) wird zum Entwurf. Jeder Inhalt landet
-  im passenden Formular, wenn die Gegenprobe stimmt: Aus dem Übernommenen muss wieder jeder Schlüssel des Originals
-  mit demselben Wert entstehen. Sonst bleibt er unverändert als XML erhalten. Kennung und UUIDs des Originals
-  bleiben, wenn sie frei sind; dann ersetzt eine Version aus Mopo am Gerät das bisherige Profil.
-- Versionsvergleich: was sich zwischen zwei Versionen oder seit der letzten Version im Entwurf geändert hat.
-  Bei Passwörtern steht nur, dass sie sich geändert haben (erkannt an einem Prüfwert mit dem Hauptschlüssel).
-- Varianten: Platzhalter wie `{{benutzer}}` in Textfeldern und Passwörtern, dazu je Variante eigene Werte
-  (geheime verschlüsselt). Eine Variante ist zum Beispiel eine Person oder ein Gerät. Jeder Link gehört dann zu
-  einer Variante. Die Werte sind nicht Teil der
-  Version: Sie werden beim Laden eingesetzt und gelten sofort, ohne neue Version.
-- Passwörter und geheime Dateien liegen mit XChaCha20-Poly1305 verschlüsselt in der Datenbank, ebenso die fertige
-  Datei jeder Version. Die Schnittstelle gibt sie nie aus; sie stehen nur in der geladenen `.mobileconfig`.
-- Der Schlüssel kommt aus `MOPO_MASTER_KEY`. Ohne ihn sind die gespeicherten Passwörter verloren; er gehört
-  zusammen mit der Datenbank gesichert, aber getrennt von ihr aufbewahrt. Passt er nicht zur Datenbank, startet der Dienst nicht.
+### What it is not
 
-## Auslieferung (Weg A)
+Mopo is not an MDM. It does not enrol devices, cannot push anything to them, and cannot lock or erase them. You
+install a profile yourself, on a device you hold in your hand, and you can remove it in Settings at any time.
+That is the point: no Apple Business account, no push certificate, no supervision.
 
-- **Link:** Ein Admin legt je Profil Links an (Laufzeit 1 Stunde bis 30 Tage, wahlweise nur ein Abruf, widerrufbar).
-  `/p/<token>` zeigt eine Anleitungsseite ohne Anmeldung, `/p/<token>/profil.mobileconfig` liefert die neueste
-  veröffentlichte Version. Adresse und QR-Code gibt es nur beim Anlegen; gespeichert wird der Hash des Tokens.
-  Wer den Link hat, bekommt die Passwörter im Klartext.
-- **Protokoll:** Änderungen, Veröffentlichungen, Links und Abrufe, ohne Passwörter und ohne Link-Token.
-- **Grenzen:** Das Portal erfährt nicht, ob ein Profil installiert oder gelöscht wurde. Profile werden unsigniert
-  ausgeliefert; iOS zeigt sie als „Nicht signiert“ an.
+## Features
 
-## Einstellungen
+- **22 payload kinds**, all of which work on an ordinary, unsupervised device:
+  - Accounts: mail (IMAP/POP with SMTP), CalDAV, CardDAV, calendar subscription, Exchange, LDAP, Google
+  - Network: Wi-Fi (shared password or 802.1X), VPN (WireGuard, IKEv2, IPsec, L2TP), encrypted DNS, cellular APN
+  - Certificates: certificate, identity (PKCS #12); Wi-Fi and VPN payloads can refer to them
+  - Device: web clip, passcode policy, restrictions, font, AirPrint printer
+- **Custom payload (XML)** for everything without a form: paste the `<dict>` of any payload.
+- **Import** of existing `.mobileconfig` files, signed ones included. A payload becomes a form only if the form
+  reproduces every key of the original with the same value; otherwise it is kept verbatim.
+- **Drafts and versions.** You edit a draft; publishing creates the next immutable version. Identifiers stay the
+  same across versions, so a new version replaces the old one on the device.
+- **Version comparison** between two versions, or between the draft and the latest version. Passwords never
+  appear, only the fact that they changed.
+- **Variants** for one profile in several forms: a set of placeholder values per person, device or mailbox.
+- **Delivery by link** with QR code, expiry (1 hour to 30 days), optional single use and revocation. The link
+  opens an install page that walks through the steps on the device.
+- **Secrets at rest.** Passwords, private keys and the finished file of every version are encrypted with
+  XChaCha20-Poly1305. The API never returns them; they exist in clear text only inside the downloaded profile.
+- **Audit log** of changes, publications, links and downloads, without passwords and without link tokens.
+- **English and German** interface.
 
-| Variable | Bedeutung | Voreinstellung |
-|---|---|---|
-| `MOPO_PUBLIC_URL` | Adresse des Dienstes ohne Pfad, z. B. `https://mopo.example.org` | Pflicht |
-| `MOPO_MASTER_KEY` | Schlüssel für die Geheimnisse: 32 Bytes in Base64, erzeugt mit `openssl rand -base64 32` | Pflicht |
-| `MOPO_OIDC_ISSUER` | Aussteller des OIDC-Anbieters | Pflicht |
-| `MOPO_OIDC_CLIENT_ID` | Client-ID | Pflicht |
-| `MOPO_OIDC_CLIENT_SECRET` | Client-Secret, falls der Client vertraulich ist | leer |
-| `MOPO_OIDC_SCOPES` | angefragte Scopes | `openid profile email groups` |
-| `MOPO_OIDC_GROUPS_CLAIM` | Claim mit den Gruppen | `groups` |
-| `MOPO_OIDC_ADMIN_GROUP` | Gruppe, deren Mitglieder sich anmelden dürfen | `mopo-admins` |
-| `MOPO_LISTEN` | Adresse und Port | `0.0.0.0:8080` |
-| `MOPO_DATA_DIR` | Ordner für die Datenbank | `./data` |
-| `MOPO_LOG` | Log-Stufe | `info` |
+## How it works
 
-Beim OIDC-Anbieter als Rückkehradresse eintragen: `<MOPO_PUBLIC_URL>/auth/callback`.
-
-## Entwickeln
-
-Voraussetzungen: Rust, Node mit pnpm, Docker für den Test-Anmeldedienst.
-
-```bash
-docker compose -f compose.dev.yaml up -d          # Test-Anmeldedienst auf Port 8091
-(cd frontend && pnpm install && pnpm run build)   # Oberfläche bauen
-cp .env.example .env                              # einmalig; dann MOPO_MASTER_KEY in .env eintragen
-set -a; . ./.env; set +a; cargo run               # Dienst auf http://localhost:8080
+```
+You (browser) ──OIDC──▶ Mopo ──▶ SQLite (profiles, versions, encrypted secrets)
+                          │
+iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 ```
 
-Am Test-Anmeldedienst gilt jeder Name. Für den Zugang im Feld für Claims `{"groups": ["mopo-admins"]}` angeben.
+1. Sign in through your OpenID Connect provider. Only members of one group get in.
+2. Create a profile, add payloads, publish a version.
+3. Create a link, scan the QR code with the device, open it in Safari and install the profile in Settings.
+4. Later: change the draft, publish again, install again through the same link.
 
-Für Arbeit an der Oberfläche mit automatischem Neuladen zusätzlich `pnpm dev` in `frontend/` starten und in
-`.env` `MOPO_PUBLIC_URL=http://localhost:5173` setzen.
+### Good to know
 
-## Prüfen
+- Mopo sees that a version was downloaded, not whether it was installed or removed again.
+- Whoever has a link gets the passwords in clear text. That is why links expire and can be revoked. Mopo does
+  not need to be reachable from the internet; a device on your LAN or VPN is enough.
+- Profiles are delivered unsigned; iOS shows them as “Not Signed” and installs them all the same. Signing is on
+  the [roadmap](ROADMAP.md).
+- A password in a profile is stored on the device like one you typed in. An app-specific password per device or
+  person is a good habit where your services offer one.
 
-`tests/golden/alle-arten.mobileconfig` und `tests/golden/neue-arten.mobileconfig` sind die Sollstände zweier Profile, die zusammen alle Arten enthalten. Nach einer gewollten Änderung
-an der Erzeugung: `MOPO_UPDATE_GOLDEN=1 cargo test sollstand`, die Datei durchsehen und mit `plutil -lint` prüfen.
+## Quick start
+
+You need an OpenID Connect provider with a client for Mopo and a group whose members may sign in. Register `<MOPO_PUBLIC_URL>/auth/callback` as redirect URI.
+
+```yaml
+services:
+  mopo:
+    build: .            # or an image you built with `docker build -t mopo .`
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["./data:/data"]
+    environment:
+      MOPO_PUBLIC_URL: "https://mopo.example.org"
+      MOPO_DATA_DIR: "/data"
+      MOPO_MASTER_KEY: "${MOPO_MASTER_KEY}"            # openssl rand -base64 32
+      MOPO_OIDC_ISSUER: "https://id.example.org"
+      MOPO_OIDC_CLIENT_ID: "${MOPO_OIDC_CLIENT_ID}"
+      MOPO_OIDC_CLIENT_SECRET: "${MOPO_OIDC_CLIENT_SECRET}"
+      MOPO_OIDC_ADMIN_GROUP: "mopo-admins"
+```
+
+The container runs as an unprivileged user; the data directory must be writable for it. Put Mopo behind a
+reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is `Secure` when the public URL is
+`https`. Exposing it to the internet is not required.
+
+## Configuration
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `MOPO_PUBLIC_URL` | Address of the service without a path, e.g. `https://mopo.example.org` | required |
+| `MOPO_MASTER_KEY` | Key for the stored secrets: 32 bytes in Base64 (`openssl rand -base64 32`) | required |
+| `MOPO_OIDC_ISSUER` | Issuer URL of the OpenID Connect provider | required |
+| `MOPO_OIDC_CLIENT_ID` | Client ID | required |
+| `MOPO_OIDC_CLIENT_SECRET` | Client secret, if the client is confidential. PKCE is always used. | empty |
+| `MOPO_OIDC_SCOPES` | Requested scopes | `openid profile email groups` |
+| `MOPO_OIDC_GROUPS_CLAIM` | Claim that holds the groups | `groups` |
+| `MOPO_OIDC_ADMIN_GROUP` | Group whose members may sign in | `mopo-admins` |
+| `MOPO_LANG` | Language of the interface, install pages and audit entries: `en` or `de` | `en` |
+| `MOPO_LISTEN` | Address and port | `0.0.0.0:8080` |
+| `MOPO_DATA_DIR` | Directory for the database | `./data` |
+| `MOPO_LOG` | Log level | `info` |
+
+## Security model
+
+- **Sign-in** is OpenID Connect only (authorization code with PKCE). There are no local accounts and no roles:
+  whoever is in the admin group may do everything, everyone else is turned away and gets neither a user nor a
+  session. Group membership is checked at sign-in; a running session lasts up to seven days.
+- **Devices** never sign in. They reach only the pages behind a link token. Tokens are random, stored as hashes,
+  and shown exactly once when the link is created.
+- **The master key** comes from the environment and is never written to the database. If it does not match the
+  database, the service refuses to start. Without it the stored secrets are lost.
+- **Changing requests** are accepted from the service's own origin only.
+
+## Operations
+
+- **Back up** the data directory and, separately, the master key. Either one alone is useless to you; together
+  they contain every password.
+- The database runs in WAL mode. Copy it while the service is stopped, or include the `-wal` and `-shm` files.
+- `mopo healthcheck` asks the running service and is wired up as `HEALTHCHECK` in the image.
+- Variant values are not part of a version: they are filled in at download time and take effect immediately.
+
+## Development
+
+Requirements: Rust (edition 2024), Node with pnpm, Docker for the mock identity provider.
+
+```bash
+docker compose -f compose.dev.yaml up -d          # mock OpenID Connect provider on port 8091
+(cd frontend && pnpm install && pnpm run build)   # build the interface (embedded into the binary)
+cp .env.example .env                              # once; then put a MOPO_MASTER_KEY into .env
+set -a; . ./.env; set +a; cargo run               # service on http://localhost:8080
+```
+
+The mock provider accepts any name. To get in, enter `{"groups": ["mopo-admins"]}` in its claims field.
+
+For work on the interface with hot reload, also run `pnpm dev` in `frontend/` and set
+`MOPO_PUBLIC_URL=http://localhost:5173` in `.env`.
 
 ```bash
 cargo test
@@ -104,10 +163,38 @@ cargo clippy --all-targets -- -D warnings
 (cd frontend && pnpm run check)
 ```
 
-## Image
+### Layout
 
-```bash
-docker build -t mopo .
-```
+| Path | Contents |
+|---|---|
+| `src/payloads.rs`, `src/payloads/more.rs` | The payload kinds as lists of fields. Form, validation and profile keys all derive from them. Key names follow Apple's [device-management](https://github.com/apple/device-management) schema. |
+| `src/render.rs` | Builds the profile from a version. |
+| `src/profiles.rs` | Profiles, drafts, versions: storage and API. |
+| `src/variants.rs`, `src/diff.rs`, `src/import.rs` | Variants, version comparison, import. |
+| `src/delivery.rs` | Links and the install page. |
+| `src/auth.rs`, `src/session.rs`, `src/users.rs` | OpenID Connect sign-in and sessions. |
+| `src/crypto.rs` | Encryption of secrets with the master key. |
+| `src/i18n.rs`, `src/i18n/` | Translation helper and the German texts of the backend. |
+| `frontend/` | SvelteKit single-page app; German texts in `frontend/src/lib/de.ts`. |
+| `migrations/` | SQLite schema. |
+| `tests/` | Tests through the whole router with an in-memory database. |
 
-Das Image läuft als UID 65532 ohne Shell, schreibt nur nach `/data` und bringt einen Healthcheck mit.
+### Golden files
+
+`tests/golden/` holds the expected output for two profiles that together contain every payload kind. After an
+intended change to the generated profile, run `MOPO_UPDATE_GOLDEN=1 cargo test golden`, review the diff and
+check the files with `plutil -lint`.
+
+### Adding a text
+
+Write user-facing text in English and pass it through `t("…")` (or `tf("… {name} …", …)` with values) in Rust,
+`t('…')` in Svelte. Add the German wording to the table next to it. A missing translation falls back to English.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE). If you run a modified Mopo as a service for others, you have
+to offer them its source.

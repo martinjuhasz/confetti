@@ -1,4 +1,4 @@
-# Mopo: Oberfläche bauen, ins Rust-Binary einbetten, in ein Image ohne Shell packen.
+# Mopo: build the interface, embed it in the Rust binary, package it in an image without a shell.
 
 FROM node:24-slim AS frontend
 WORKDIR /app/frontend
@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=backend /mopo /usr/local/bin/mopo
-# Datenordner gehört dem unprivilegierten Nutzer des Images (UID 65532).
+# The data directory belongs to the image's unprivileged user (UID 65532).
 COPY --from=backend --chown=65532:65532 /data /data
 ENV MOPO_DATA_DIR=/data MOPO_LISTEN=0.0.0.0:8080
 VOLUME /data

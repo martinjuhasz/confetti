@@ -1,4 +1,4 @@
-//! Profile über die echte Router-Kette: Rechte, Geheimnisse, Versionen, Erzeugung.
+//! Profiles through the real router chain: access, secrets, versions, rendering.
 
 mod common;
 
@@ -11,9 +11,9 @@ use mopo::render::{PayloadData, Secrets, Snapshot, Stamp, render};
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn nur_mit_anmeldung() {
+async fn only_with_login() {
     let portal = setup().await;
-    let id = portal.new_profile("Geheim").await;
+    let id = portal.new_profile("Secret").await;
     let paths = [
         (Method::GET, "/api/profiles".to_owned()),
         (Method::GET, "/api/payload-kinds".to_owned()),
@@ -41,13 +41,13 @@ async fn nur_mit_anmeldung() {
         assert_eq!(
             status,
             StatusCode::UNAUTHORIZED,
-            "ohne Sitzung {method} {path}"
+            "without session {method} {path}"
         );
     }
 }
 
 #[tokio::test]
-async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
+async fn password_leaves_the_service_only_in_the_finished_profile() {
     let portal = setup().await;
     let id = portal.new_profile("Mail").await;
     let path = format!("/api/profiles/{id}");
@@ -60,9 +60,9 @@ async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
         )
         .await;
     assert_eq!(created["payloads"][0]["secrets"], json!(["in_password"]));
-    assert_eq!(created["payloads"][0]["title"], "Mail-Konto: Privat");
+    assert_eq!(created["payloads"][0]["title"], "Mail account: Private");
 
-    // Keine Antwort der Schnittstelle enthält das Passwort, auch die Vorschau nicht.
+    // No API response contains the password, not even the preview.
     for p in [
         "/api/profiles".to_owned(),
         path.clone(),
@@ -70,7 +70,7 @@ async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
     ] {
         let (_, bytes) = portal.raw(Method::GET, &p, Some(&portal.admin), None).await;
         let text = String::from_utf8(bytes).unwrap();
-        assert!(!text.contains(PASSWORD), "{p} enthält das Passwort");
+        assert!(!text.contains(PASSWORD), "{p} contains the password");
     }
     let preview = portal
         .ok(Method::GET, &format!("{path}/preview"), None)
@@ -82,7 +82,7 @@ async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
             .contains("<key>IncomingPassword</key>\n\t\t\t<string>••••••••</string>")
     );
 
-    // In der Datenbank steht es nirgends im Klartext.
+    // Nowhere in the database is it stored in plain text.
     portal
         .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
@@ -105,7 +105,7 @@ async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
         assert!(!blob.windows(needle.len()).any(|w| w == needle));
     }
 
-    // Im ausgelieferten Profil steht es.
+    // The delivered profile contains it.
     let profile = portal.download(id, 1).await;
     let payload = first_payload(&profile);
     assert_eq!(
@@ -129,7 +129,7 @@ async fn passwort_verlaesst_den_dienst_nur_im_fertigen_profil() {
 }
 
 #[tokio::test]
-async fn versionen_sind_unveraenderlich_und_ersetzen_einander() {
+async fn versions_are_immutable_and_replace_each_other() {
     let portal = setup().await;
     let id = portal.new_profile("Mail").await;
     let path = format!("/api/profiles/{id}");
@@ -156,23 +156,23 @@ async fn versionen_sind_unveraenderlich_und_ersetzen_einander() {
         .ok(
             Method::POST,
             &format!("{path}/publish"),
-            Some(json!({ "note": "erste" })),
+            Some(json!({ "note": "first" })),
         )
         .await;
     assert_eq!(published["latest_version"], 1);
     assert_eq!(published["draft_dirty"], false);
-    assert_eq!(published["versions"][0]["note"], "erste");
+    assert_eq!(published["versions"][0]["note"], "first");
     assert_eq!(published["versions"][0]["published_by"], "admin");
 
-    // Ohne Änderung gibt es keine neue Version.
+    // Without a change there is no new version.
     let (status, _) = portal
         .call(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
 
-    // Felder ändern, Passwort nicht mitschicken: es bleibt erhalten.
+    // Change fields without sending the password: it is kept.
     let mut changed = mail("");
-    changed["fields"]["in_host"] = json!("neu.example.org");
+    changed["fields"]["in_host"] = json!("new.example.org");
     changed.as_object_mut().unwrap().remove("secrets");
     let detail = portal
         .ok(
@@ -195,13 +195,13 @@ async fn versionen_sind_unveraenderlich_und_ersetzen_einander() {
     );
     assert_eq!(
         first_payload(&v2)["IncomingMailServerHostName"].as_string(),
-        Some("neu.example.org")
+        Some("new.example.org")
     );
     assert_eq!(
         first_payload(&v2)["IncomingPassword"].as_string(),
         Some(PASSWORD)
     );
-    // Gleiche Bezeichner und UUIDs: Version 2 ersetzt Version 1 am Gerät.
+    // Same identifiers and UUIDs: version 2 replaces version 1 on the device.
     for key in ["PayloadIdentifier", "PayloadUUID"] {
         assert_eq!(v1[key], v2[key]);
         assert_eq!(first_payload(&v1)[key], first_payload(&v2)[key]);
@@ -216,23 +216,23 @@ async fn versionen_sind_unveraenderlich_und_ersetzen_einander() {
         v1["PayloadDescription"]
             .as_string()
             .unwrap()
-            .starts_with("Version 1 vom ")
+            .starts_with("Version 1 of ")
     );
     assert!(
         v2["PayloadDescription"]
             .as_string()
             .unwrap()
-            .starts_with("Version 2 vom ")
+            .starts_with("Version 2 of ")
     );
 
-    // Die Vorschau einer alten Version zeigt deren Stand, geschwärzt.
+    // The preview of an old version shows its state, redacted.
     let old = portal
         .ok(Method::GET, &format!("{path}/versions/1/preview"), None)
         .await;
     let xml = old["xml"].as_str().unwrap();
     assert!(xml.contains("imap.example.org") && !xml.contains(PASSWORD));
 
-    // Passwort löschen: die nächste Version enthält keines mehr, Version 2 weiterhin.
+    // Clear the password: the next version no longer has one, version 2 still does.
     let mut cleared = mail("");
     cleared["secrets"] = json!({ "in_password": null });
     portal
@@ -263,7 +263,7 @@ async fn versionen_sind_unveraenderlich_und_ersetzen_einander() {
 }
 
 #[tokio::test]
-async fn fehler_je_feld() {
+async fn errors_per_field() {
     let portal = setup().await;
     let (status, body) = portal
         .call(Method::POST, "/api/profiles", Some(json!({ "name": "  " })))
@@ -271,13 +271,13 @@ async fn fehler_je_feld() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["fields"][0]["field"], "name");
 
-    let id = portal.new_profile("WLAN").await;
+    let id = portal.new_profile("Wi-Fi").await;
     let path = format!("/api/profiles/{id}/payloads");
     let (status, body) = portal
         .call(
             Method::POST,
             &path,
-            Some(json!({ "kind": "wifi", "fields": {}, "secrets": { "password": "kurz" } })),
+            Some(json!({ "kind": "wifi", "fields": {}, "secrets": { "password": "short" } })),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -293,7 +293,7 @@ async fn fehler_je_feld() {
         .call(Method::POST, &path, Some(json!({ "kind": "fax" })))
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    // Nichts davon wurde gespeichert.
+    // None of it was stored.
     assert_eq!(
         portal
             .ok(Method::GET, &format!("/api/profiles/{id}"), None)
@@ -303,11 +303,11 @@ async fn fehler_je_feld() {
 }
 
 #[tokio::test]
-async fn wlan_ohne_verschluesselung_verliert_das_passwort() {
+async fn wifi_without_encryption_loses_the_password() {
     let portal = setup().await;
-    let id = portal.new_profile("WLAN").await;
+    let id = portal.new_profile("Wi-Fi").await;
     let path = format!("/api/profiles/{id}");
-    let wifi = json!({ "kind": "wifi", "fields": { "ssid": "Zuhause" }, "secrets": { "password": "langes-passwort" } });
+    let wifi = json!({ "kind": "wifi", "fields": { "ssid": "Home" }, "secrets": { "password": "long-password" } });
     let detail = portal
         .ok(Method::POST, &format!("{path}/payloads"), Some(wifi))
         .await;
@@ -318,14 +318,14 @@ async fn wlan_ohne_verschluesselung_verliert_das_passwort() {
     let v1 = portal.download(id, 1).await;
     assert_eq!(
         first_payload(&v1)["Password"].as_string(),
-        Some("langes-passwort")
+        Some("long-password")
     );
     assert_eq!(
         first_payload(&v1)["EncryptionType"].as_string(),
         Some("Any")
     );
 
-    let open = json!({ "fields": { "ssid": "Zuhause", "encryption": "None" } });
+    let open = json!({ "fields": { "ssid": "Home", "encryption": "None" } });
     let detail = portal
         .ok(
             Method::PUT,
@@ -341,7 +341,7 @@ async fn wlan_ohne_verschluesselung_verliert_das_passwort() {
 }
 
 #[tokio::test]
-async fn loeschen_duplizieren_archivieren() {
+async fn delete_duplicate_archive() {
     let portal = setup().await;
     let id = portal.new_profile("Original").await;
     let path = format!("/api/profiles/{id}");
@@ -354,12 +354,12 @@ async fn loeschen_duplizieren_archivieren() {
         .await;
     let payload_id = detail["payloads"][0]["id"].as_i64().unwrap();
 
-    // Die Kopie hat eigene Bezeichner, aber dieselben Inhalte samt Passwort.
+    // The copy has its own identifiers but the same payloads including the password.
     let copy = portal
         .ok(Method::POST, &format!("{path}/duplicate"), None)
         .await;
     let copy_id = copy["id"].as_i64().unwrap();
-    assert_eq!(copy["name"], "Kopie von Original");
+    assert_eq!(copy["name"], "Copy of Original");
     assert_ne!(copy["identifier"], detail["identifier"]);
     portal
         .ok(
@@ -385,7 +385,7 @@ async fn loeschen_duplizieren_archivieren() {
         first_payload(&b)["PayloadUUID"]
     );
 
-    // Ein fremder Payload lässt sich nicht über ein anderes Profil ändern oder löschen.
+    // A payload of another profile cannot be changed or deleted through this profile.
     let foreign = format!("/api/profiles/{copy_id}/payloads/{payload_id}");
     assert_eq!(
         portal.call(Method::DELETE, &foreign, None).await.0,
@@ -396,7 +396,7 @@ async fn loeschen_duplizieren_archivieren() {
         StatusCode::NOT_FOUND
     );
 
-    // Veröffentlichte Profile werden archiviert, nicht gelöscht.
+    // Published profiles are archived, not deleted.
     assert_eq!(
         portal.call(Method::DELETE, &path, None).await.0,
         StatusCode::CONFLICT
@@ -410,7 +410,7 @@ async fn loeschen_duplizieren_archivieren() {
         .await;
     assert_eq!(archived["archived"], true);
 
-    let fresh = portal.new_profile("Versuch").await;
+    let fresh = portal.new_profile("Trial").await;
     assert_eq!(
         portal
             .call(Method::DELETE, &format!("/api/profiles/{fresh}"), None)
@@ -426,7 +426,7 @@ async fn loeschen_duplizieren_archivieren() {
         StatusCode::NOT_FOUND
     );
 
-    // Payload löschen entfernt auch sein Geheimnis.
+    // Deleting a payload also removes its secret.
     portal
         .ok(
             Method::DELETE,
@@ -443,10 +443,10 @@ async fn loeschen_duplizieren_archivieren() {
     assert_eq!(left, 0);
 }
 
-/// Ein Profil mit allen sieben Arten, verglichen mit dem gespeicherten Sollstand.
-/// Nach einer gewollten Änderung: `MOPO_UPDATE_GOLDEN=1 cargo test sollstand` und die Datei durchsehen.
+/// A profile with all the basic kinds, compared with the stored golden file.
+/// After an intended change: `MOPO_UPDATE_GOLDEN=1 cargo test golden` and review the file.
 #[test]
-fn sollstand_aller_arten() {
+fn golden_all_kinds() {
     let fields = |v: Value| v.as_object().unwrap().clone();
     let payload = |n: u8, kind: &str, f: Value, secrets: &[&str]| PayloadData {
         kind: kind.into(),
@@ -458,9 +458,9 @@ fn sollstand_aller_arten() {
     let der = STANDARD.encode([0x30u8, 0x03, 0x02, 0x01, 0x01]);
     let png = STANDARD.encode(b"\x89PNG\r\n\x1a\n");
     let snapshot = Snapshot {
-        name: "Familie Beispiel".into(),
-        description: "Konten für das iPhone".into(),
-        organization: "Beispiel".into(),
+        name: "Example Family".into(),
+        description: "Accounts for the iPhone".into(),
+        organization: "Example".into(),
         identifier: "org.example.mopo.test".into(),
         uuid: "00000000-0000-4000-8000-000000000000".into(),
         removal_date: None,
@@ -470,12 +470,12 @@ fn sollstand_aller_arten() {
                 1,
                 "mail",
                 json!({
-                    "description": "Privat", "name": "Erika Beispiel", "email": "erika@example.org",
+                    "description": "Private", "name": "Robin Example", "email": "robin@example.org",
                     "account_type": "EmailTypeIMAP",
                     "in_host": "imap.example.org", "in_port": 993, "in_ssl": true, "in_auth": "EmailAuthPassword",
-                    "in_username": "erika",
+                    "in_username": "robin",
                     "out_host": "smtp.example.org", "out_port": 587, "out_ssl": true, "out_auth": "EmailAuthPassword",
-                    "out_username": "erika", "out_same_password": false
+                    "out_username": "robin", "out_same_password": false
                 }),
                 &["in_password", "out_password"],
             ),
@@ -483,28 +483,29 @@ fn sollstand_aller_arten() {
                 2,
                 "caldav",
                 json!({
-                    "description": "Kalender", "host": "dav.example.org", "port": 443, "ssl": true,
-                    "principal_url": "https://dav.example.org/principals/erika/", "username": "erika"
+                    "description": "Calendar", "host": "dav.example.org", "port": 443, "ssl": true,
+                    "principal_url": "https://dav.example.org/principals/robin/", "username": "robin"
                 }),
                 &["password"],
             ),
             payload(
                 3,
                 "carddav",
-                json!({ "description": "Kontakte", "host": "dav.example.org", "ssl": true, "username": "erika" }),
+                json!({ "description": "Contacts", "host": "dav.example.org", "ssl": true, "username": "robin" }),
                 &[],
             ),
             payload(
                 4,
                 "subscribed_calendar",
-                json!({ "description": "Müllabfuhr", "url": "https://example.org/muell.ics" }),
+                // Deliberately a non-ASCII description: the profile must carry it unchanged.
+                json!({ "description": "Jörg's calendar", "url": "https://example.org/calendar.ics" }),
                 &[],
             ),
             payload(
                 5,
                 "wifi",
                 json!({
-                    "ssid": "Zuhause", "encryption": "WPA2", "auto_join": true, "hidden": false,
+                    "ssid": "Home", "encryption": "WPA2", "auto_join": true, "hidden": false,
                     "disable_mac_randomization": false
                 }),
                 &["password"],
@@ -518,7 +519,7 @@ fn sollstand_aller_arten() {
             payload(
                 7,
                 "identity",
-                json!({ "content": { "name": "erika.p12" } }),
+                json!({ "content": { "name": "robin.p12" } }),
                 &["content", "password"],
             ),
             payload(
@@ -541,15 +542,18 @@ fn sollstand_aller_arten() {
     let secrets = HashMap::from([
         (
             snapshot.payloads[0].uuid.clone(),
-            secret(&[("in_password", "eingang"), ("out_password", "ausgang")]),
+            secret(&[
+                ("in_password", "incoming-secret"),
+                ("out_password", "outgoing-secret"),
+            ]),
         ),
         (
             snapshot.payloads[1].uuid.clone(),
-            secret(&[("password", "kalender")]),
+            secret(&[("password", "caldav-secret")]),
         ),
         (
             snapshot.payloads[4].uuid.clone(),
-            secret(&[("password", "wlan-passwort")]),
+            secret(&[("password", "wifi-password")]),
         ),
         (
             snapshot.payloads[6].uuid.clone(),
@@ -566,36 +570,36 @@ fn sollstand_aller_arten() {
 
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/golden/alle-arten.mobileconfig"
+        "/tests/golden/all-kinds.mobileconfig"
     );
     if std::env::var_os("MOPO_UPDATE_GOLDEN").is_some() {
         std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
         std::fs::write(path, &actual).unwrap();
     }
-    let expected =
-        std::fs::read_to_string(path).expect("Sollstand fehlt; mit MOPO_UPDATE_GOLDEN=1 erzeugen");
+    let expected = std::fs::read_to_string(path)
+        .expect("golden file missing; create it with MOPO_UPDATE_GOLDEN=1");
     assert_eq!(actual, expected);
 
-    // Die geschwärzte Fassung enthält kein einziges Geheimnis.
+    // The redacted version contains not a single secret.
     let redacted =
         String::from_utf8(render(&snapshot, Secrets::Redacted, Some(stamp)).unwrap()).unwrap();
     for value in [
-        "eingang",
-        "ausgang",
-        "kalender",
-        "wlan-passwort",
+        "incoming-secret",
+        "outgoing-secret",
+        "caldav-secret",
+        "wifi-password",
         "MAA=",
         ">p12<",
     ] {
-        assert!(!redacted.contains(value), "{value} in der Vorschau");
+        assert!(!redacted.contains(value), "{value} in the preview");
     }
     assert_eq!(redacted.matches("••••••••").count(), 5);
 }
 
-/// Die Arten aus Phase 3, verglichen mit dem gespeicherten Sollstand
-/// (`tests/golden/neue-arten.mobileconfig`, erneuern mit `MOPO_UPDATE_GOLDEN=1 cargo test sollstand`).
+/// The further kinds, compared with the stored golden file
+/// (`tests/golden/more-kinds.mobileconfig`, regenerate with `MOPO_UPDATE_GOLDEN=1 cargo test golden`).
 #[test]
-fn sollstand_neuer_arten() {
+fn golden_more_kinds() {
     let fields = |v: Value| v.as_object().unwrap().clone();
     let uuid = |n: u8| format!("00000000-0000-4000-8000-0000000001{n:02}");
     let payload = |n: u8, kind: &str, f: Value, secrets: &[&str]| PayloadData {
@@ -618,13 +622,13 @@ fn sollstand_neuer_arten() {
         ])
         .collect();
     let snapshot = Snapshot {
-        name: "Büro Beispiel".into(),
+        name: "Example Office".into(),
         description: String::new(),
-        organization: "Beispiel".into(),
-        identifier: "org.example.mopo.neu".into(),
+        organization: "Example".into(),
+        identifier: "org.example.mopo.more".into(),
         uuid: "00000000-0000-4000-8000-000000000100".into(),
         removal_date: Some("2027-06-30".into()),
-        consent_text: "Dieses Profil richtet die Konten des Büros ein.".into(),
+        consent_text: "This profile sets up the accounts of the office.".into(),
         payloads: vec![
             payload(
                 1,
@@ -635,14 +639,14 @@ fn sollstand_neuer_arten() {
             payload(
                 2,
                 "identity",
-                json!({ "content": { "name": "erika.p12" } }),
+                json!({ "content": { "name": "robin.p12" } }),
                 &["content"],
             ),
             payload(
                 3,
                 "exchange",
                 json!({
-                    "email": "erika@example.org", "host": "mail.example.org", "ssl": true, "username": "erika",
+                    "email": "robin@example.org", "host": "mail.example.org", "ssl": true, "username": "robin",
                     "oauth": false, "past_days": "14", "mail": true, "contacts": true, "calendars": true,
                     "reminders": false, "notes": false, "prevent_move": true, "mail_drop": false
                 }),
@@ -652,12 +656,12 @@ fn sollstand_neuer_arten() {
                 4,
                 "ldap",
                 json!({
-                    "description": "Adressbuch", "host": "ldap.example.org", "ssl": true, "username": "erika",
+                    "description": "Directory", "host": "ldap.example.org", "ssl": true, "username": "robin",
                     "search_base": "ou=people,dc=example,dc=org", "search_scope": "LDAPSearchSettingScopeSubtree"
                 }),
                 &["password"],
             ),
-            // Ohne Suchbasis entfällt der ganze Sucheintrag.
+            // Without a search base the whole search entry is omitted.
             payload(
                 5,
                 "ldap",
@@ -667,15 +671,16 @@ fn sollstand_neuer_arten() {
             payload(
                 6,
                 "google",
-                json!({ "email": "erika@example.com", "description": "Google" }),
+                json!({ "email": "robin@example.com", "description": "Google" }),
                 &[],
             ),
             payload(
                 7,
                 "wifi_enterprise",
                 json!({
+                    // Deliberately an umlaut in the network name.
                     "ssid": "Büro", "encryption": "WPA2", "auto_join": true, "hidden": false, "eap_type": "25",
-                    "username": "erika", "outer_identity": "anonymous", "anchor": uuid(1),
+                    "username": "robin", "outer_identity": "anonymous", "anchor": uuid(1),
                     "server_names": ["radius.example.org", "*.example.org"]
                 }),
                 &["password"],
@@ -683,15 +688,15 @@ fn sollstand_neuer_arten() {
             payload(
                 8,
                 "wifi_enterprise",
-                json!({ "ssid": "Büro-TLS", "encryption": "Any", "auto_join": true, "hidden": false, "eap_type": "13", "identity": uuid(2) }),
+                json!({ "ssid": "Office-TLS", "encryption": "Any", "auto_join": true, "hidden": false, "eap_type": "13", "identity": uuid(2) }),
                 &[],
             ),
             payload(
                 9,
                 "vpn_ikev2",
                 json!({
-                    "name": "Büro", "server": "vpn.example.org", "remote_id": "vpn.example.org", "local_id": "erika",
-                    "auth": "None", "username": "erika", "on_demand": true, "all_traffic": false, "pfs": true
+                    "name": "Office", "server": "vpn.example.org", "remote_id": "vpn.example.org", "local_id": "robin",
+                    "auth": "None", "username": "robin", "on_demand": true, "all_traffic": false, "pfs": true
                 }),
                 &["password"],
             ),
@@ -699,8 +704,8 @@ fn sollstand_neuer_arten() {
                 10,
                 "vpn_ikev2",
                 json!({
-                    "name": "Büro (Zertifikat)", "server": "vpn.example.org", "remote_id": "vpn.example.org",
-                    "local_id": "erika", "auth": "Certificate", "identity": uuid(2), "on_demand": false,
+                    "name": "Office (certificate)", "server": "vpn.example.org", "remote_id": "vpn.example.org",
+                    "local_id": "robin", "auth": "Certificate", "identity": uuid(2), "on_demand": false,
                     "all_traffic": true, "pfs": false
                 }),
                 &[],
@@ -708,19 +713,19 @@ fn sollstand_neuer_arten() {
             payload(
                 11,
                 "vpn_ipsec",
-                json!({ "name": "Alt", "server": "ipsec.example.org", "auth": "SharedSecret", "group": "buero", "username": "erika" }),
+                json!({ "name": "Legacy", "server": "ipsec.example.org", "auth": "SharedSecret", "group": "office", "username": "robin" }),
                 &["shared_secret", "password"],
             ),
             payload(
                 12,
                 "vpn_l2tp",
-                json!({ "name": "L2TP", "server": "l2tp.example.org", "username": "erika", "all_traffic": true }),
+                json!({ "name": "L2TP", "server": "l2tp.example.org", "username": "robin", "all_traffic": true }),
                 &["password", "shared_secret"],
             ),
             payload(
                 13,
                 "wireguard",
-                json!({ "name": "Zuhause", "server": "wg.example.org:51820", "on_demand": true }),
+                json!({ "name": "Home", "server": "wg.example.org:51820", "on_demand": true }),
                 &["config"],
             ),
             payload(
@@ -741,7 +746,7 @@ fn sollstand_neuer_arten() {
             payload(
                 16,
                 "apn",
-                json!({ "name": "internet.example", "auth": "CHAP", "username": "erika", "proxy": "proxy.example.org", "proxy_port": 8080 }),
+                json!({ "name": "internet.example", "auth": "CHAP", "username": "robin", "proxy": "proxy.example.org", "proxy_port": 8080 }),
                 &["password"],
             ),
             payload(
@@ -754,7 +759,7 @@ fn sollstand_neuer_arten() {
             payload(
                 19,
                 "font",
-                json!({ "font": { "name": "Beispiel.otf", "data": font } }),
+                json!({ "font": { "name": "Example.otf", "data": font } }),
                 &[],
             ),
             payload(
@@ -765,7 +770,7 @@ fn sollstand_neuer_arten() {
             ),
         ],
     };
-    // Jeder Beispielinhalt muss auch die Prüfung beim Speichern bestehen.
+    // Every sample payload must also pass the check applied when saving.
     let all: Vec<(String, String)> = snapshot
         .payloads
         .iter()
@@ -779,12 +784,12 @@ fn sollstand_neuer_arten() {
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.kind));
         assert_eq!(
             checked.fields, p.fields,
-            "{}: Prüfung ändert die Felder",
+            "{}: the check changes the fields",
             p.kind
         );
     }
 
-    let wg = "[Interface]\nPrivateKey = BEISPIEL\n\n[Peer]\nEndpoint = wg.example.org:51820\n";
+    let wg = "[Interface]\nPrivateKey = EXAMPLEKEY\n\n[Peer]\nEndpoint = wg.example.org:51820\n";
     let secret = |pairs: &[(&str, &str)]| {
         pairs
             .iter()
@@ -795,15 +800,15 @@ fn sollstand_neuer_arten() {
         (uuid(2), secret(&[("content", "MAA=")])),
         (uuid(3), secret(&[("password", "exchange-pw")])),
         (uuid(4), secret(&[("password", "ldap-pw")])),
-        (uuid(7), secret(&[("password", "wlan-pw")])),
+        (uuid(7), secret(&[("password", "wifi-pw")])),
         (uuid(9), secret(&[("password", "ikev2-pw")])),
         (
             uuid(11),
-            secret(&[("shared_secret", "gruppe-geheim"), ("password", "xauth-pw")]),
+            secret(&[("shared_secret", "group-psk"), ("password", "xauth-pw")]),
         ),
         (
             uuid(12),
-            secret(&[("password", "l2tp-pw"), ("shared_secret", "l2tp-geheim")]),
+            secret(&[("password", "l2tp-pw"), ("shared_secret", "l2tp-psk")]),
         ),
         (uuid(13), secret(&[("config", wg)])),
         (uuid(16), secret(&[("password", "apn-pw")])),
@@ -818,26 +823,26 @@ fn sollstand_neuer_arten() {
 
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/golden/neue-arten.mobileconfig"
+        "/tests/golden/more-kinds.mobileconfig"
     );
     if std::env::var_os("MOPO_UPDATE_GOLDEN").is_some() {
         std::fs::write(path, &actual).unwrap();
     }
-    let expected =
-        std::fs::read_to_string(path).expect("Sollstand fehlt; mit MOPO_UPDATE_GOLDEN=1 erzeugen");
+    let expected = std::fs::read_to_string(path)
+        .expect("golden file missing; create it with MOPO_UPDATE_GOLDEN=1");
     assert_eq!(actual, expected);
 
     let redacted =
         String::from_utf8(render(&snapshot, Secrets::Redacted, Some(stamp)).unwrap()).unwrap();
-    for value in ["-pw", "geheim", "BEISPIEL", "MAA="] {
-        assert!(!redacted.contains(value), "{value} in der Vorschau");
+    for value in ["-pw", "-psk", "EXAMPLEKEY", "MAA="] {
+        assert!(!redacted.contains(value), "{value} in the preview");
     }
 }
 
 #[tokio::test]
-async fn verweise_und_angaben_am_profil() {
+async fn references_and_profile_settings() {
     let portal = setup().await;
-    let id = portal.new_profile("Büro").await;
+    let id = portal.new_profile("Office").await;
     let path = format!("/api/profiles/{id}");
     let der = STANDARD.encode([0x30u8, 0x03, 0x02, 0x01, 0x01]);
 
@@ -854,8 +859,8 @@ async fn verweise_und_angaben_am_profil() {
         .to_owned();
     let cert_id = with_cert["payloads"][0]["id"].as_i64().unwrap();
 
-    // Ein Verweis muss auf einen Inhalt der passenden Art in diesem Profil zeigen.
-    let wifi = |anchor: &str| json!({ "kind": "wifi_enterprise", "fields": { "ssid": "Büro", "username": "erika", "anchor": anchor } });
+    // A reference must point to a payload of the matching kind in this profile.
+    let wifi = |anchor: &str| json!({ "kind": "wifi_enterprise", "fields": { "ssid": "Office", "username": "robin", "anchor": anchor } });
     for bad in ["00000000-0000-4000-8000-000000000999", "x"] {
         let (status, body) = portal
             .call(Method::POST, &format!("{path}/payloads"), Some(wifi(bad)))
@@ -871,8 +876,8 @@ async fn verweise_und_angaben_am_profil() {
         )
         .await;
 
-    // Datum zum Entfernen und Hinweistext landen im Profil.
-    let meta = |date: &str| json!({ "name": "Büro", "removal_date": date, "consent_text": "Bitte lesen." });
+    // Removal date and consent text end up in the profile.
+    let meta = |date: &str| json!({ "name": "Office", "removal_date": date, "consent_text": "Please read." });
     let (status, body) = portal
         .call(Method::PUT, &path, Some(meta("2020-01-01")))
         .await;
@@ -890,7 +895,7 @@ async fn verweise_und_angaben_am_profil() {
     assert!(profile["RemovalDate"].as_date().is_some());
     assert_eq!(
         profile["ConsentText"].as_dictionary().unwrap()["default"].as_string(),
-        Some("Bitte lesen.")
+        Some("Please read.")
     );
     let content = profile["PayloadContent"].as_array().unwrap();
     let eap = content[1].as_dictionary().unwrap()["EAPClientConfiguration"]
@@ -905,7 +910,7 @@ async fn verweise_und_angaben_am_profil() {
         Some(25)
     );
 
-    // Die Kopie verweist auf ihr eigenes Zertifikat, nicht auf das des Originals.
+    // The copy refers to its own certificate, not to the original's.
     let copy = portal
         .ok(Method::POST, &format!("{path}/duplicate"), None)
         .await;
@@ -914,7 +919,7 @@ async fn verweise_und_angaben_am_profil() {
     assert_eq!(copy["payloads"][1]["fields"]["anchor"], new_cert);
     assert_eq!(copy["removal_date"], "2199-12-31");
 
-    // Fehlt das Zertifikat, lässt sich nicht veröffentlichen, bis der Verweis bereinigt ist.
+    // If the certificate is missing, publishing fails until the reference is cleaned up.
     portal
         .ok(Method::DELETE, &format!("{path}/payloads/{cert_id}"), None)
         .await;
@@ -926,7 +931,7 @@ async fn verweise_und_angaben_am_profil() {
         body["message"]
             .as_str()
             .unwrap()
-            .contains("WLAN mit Anmeldung"),
+            .contains("Wi-Fi with sign-in"),
         "{body}"
     );
 }

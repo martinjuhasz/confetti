@@ -1,4 +1,4 @@
-//! Weg A: Download-Links, Anleitungsseite und Protokoll.
+//! Path A: download links, the install page and the audit log.
 
 mod common;
 
@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use common::*;
 use serde_json::json;
 
-/// Ein veröffentlichtes Profil mit einem Mail-Konto samt Passwort.
+/// A published profile with a mail account including its password.
 async fn published(portal: &Portal, name: &str) -> i64 {
     let id = portal.new_profile(name).await;
     portal
@@ -26,9 +26,9 @@ async fn published(portal: &Portal, name: &str) -> i64 {
     id
 }
 
-/// Legt einen Link an und liefert (ID, Pfad der Anleitungsseite).
+/// Creates a link and returns (ID, path of the install page).
 async fn new_link(portal: &Portal, id: i64, single_use: bool) -> (i64, String) {
-    let body = json!({ "label": "Erikas iPhone", "hours": 24, "single_use": single_use });
+    let body = json!({ "label": "Robin's iPhone", "hours": 24, "single_use": single_use });
     let created = portal
         .ok(
             Method::POST,
@@ -45,16 +45,16 @@ async fn new_link(portal: &Portal, id: i64, single_use: bool) -> (i64, String) {
     )
 }
 
-/// Abruf ohne jede Anmeldung, wie ihn das Gerät macht.
+/// Request without any sign-in, the way the device makes it.
 async fn device(portal: &Portal, path: &str) -> (StatusCode, String) {
     let (status, bytes) = portal.raw(Method::GET, path, None, None).await;
     (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[tokio::test]
-async fn link_liefert_seite_und_datei_ohne_anmeldung() {
+async fn link_serves_page_and_file_without_login() {
     let portal = setup().await;
-    let draft = portal.new_profile("Entwurf").await;
+    let draft = portal.new_profile("Draft").await;
     let body = json!({ "label": "x", "hours": 24 });
     let (status, _) = portal
         .call(
@@ -63,9 +63,9 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
             Some(body),
         )
         .await;
-    assert_eq!(status, StatusCode::CONFLICT, "ohne Version kein Link");
+    assert_eq!(status, StatusCode::CONFLICT, "no link without a version");
 
-    let id = published(&portal, "Mail <b>Erika</b>").await;
+    let id = published(&portal, "Mail <b>Robin</b>").await;
     let links = format!("/api/profiles/{id}/links");
     let (status, bad) = portal
         .call(
@@ -81,16 +81,16 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
     let token = page.strip_prefix("/p/").unwrap();
     assert!(token.len() >= 43);
 
-    // Die Anleitungsseite nennt Profil und Version, aber kein Passwort, und entschärft HTML im Namen.
+    // The install page names profile and version but no password, and escapes HTML in the name.
     let (status, html) = device(&portal, &page).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(html.contains("Mail &lt;b&gt;Erika&lt;/b&gt;") && !html.contains("<b>Erika"));
-    assert!(html.contains("Version 1 vom ") && html.contains("Safari"));
-    assert!(html.contains(&format!("{page}/profil.mobileconfig")));
+    assert!(html.contains("Mail &lt;b&gt;Robin&lt;/b&gt;") && !html.contains("<b>Robin"));
+    assert!(html.contains("Version 1 of ") && html.contains("Safari"));
+    assert!(html.contains(&format!("{page}/profile.mobileconfig")));
     assert!(!html.contains(PASSWORD));
 
-    // Die Datei enthält das Passwort; der Abruf wird gezählt.
-    let (status, file) = device(&portal, &format!("{page}/profil.mobileconfig")).await;
+    // The file contains the password; the download is counted.
+    let (status, file) = device(&portal, &format!("{page}/profile.mobileconfig")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(file.contains("<key>IncomingPassword</key>") && file.contains(PASSWORD));
     let listed = portal.ok(Method::GET, &links, None).await;
@@ -99,7 +99,7 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
         (&json!(1), &json!(1))
     );
 
-    // Derselbe Link liefert nach dem nächsten Veröffentlichen die neue Version.
+    // After the next publish the same link serves the new version.
     portal
         .ok(
             Method::PUT,
@@ -114,10 +114,10 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
             Some(json!({})),
         )
         .await;
-    let (_, file) = device(&portal, &format!("{page}/profil.mobileconfig")).await;
-    assert!(file.contains("Version 2 vom "));
+    let (_, file) = device(&portal, &format!("{page}/profile.mobileconfig")).await;
+    assert!(file.contains("Version 2 of "));
 
-    // Das Token steht nirgends in der Datenbank, auch nicht im Protokoll.
+    // The token is stored nowhere in the database, not even in the audit log.
     let stored: Vec<(String,)> = sqlx::query_as(
         "SELECT token_hash FROM download_links UNION ALL SELECT text FROM audit_log",
     )
@@ -126,9 +126,9 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
     .unwrap();
     assert!(stored.iter().all(|(text,)| !text.contains(token)));
 
-    // Unbekannt, widerrufen, abgelaufen, archiviert: keine Datei.
+    // Unknown, revoked, expired, archived: no file.
     assert_eq!(
-        device(&portal, "/p/erfunden/profil.mobileconfig").await.0,
+        device(&portal, "/p/invented/profile.mobileconfig").await.0,
         StatusCode::NOT_FOUND
     );
     let (second_id, second) = new_link(&portal, id, false).await;
@@ -139,15 +139,15 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
             .0,
         StatusCode::NO_CONTENT
     );
-    for path in [page.clone(), format!("{page}/profil.mobileconfig")] {
+    for path in [page.clone(), format!("{page}/profile.mobileconfig")] {
         let (status, body) = device(&portal, &path).await;
         assert_eq!(status, StatusCode::GONE);
-        assert!(body.contains("zurückgezogen") && !body.contains(PASSWORD));
+        assert!(body.contains("revoked") && !body.contains(PASSWORD));
     }
     assert_eq!(
         device(&portal, &second).await.0,
         StatusCode::OK,
-        "andere Links bleiben gültig"
+        "other links stay valid"
     );
     sqlx::query("UPDATE download_links SET expires_at = 1 WHERE id = ?")
         .bind(second_id)
@@ -155,7 +155,7 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
         .await
         .unwrap();
     assert_eq!(
-        device(&portal, &format!("{second}/profil.mobileconfig"))
+        device(&portal, &format!("{second}/profile.mobileconfig"))
             .await
             .0,
         StatusCode::GONE
@@ -175,7 +175,7 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
         )
         .await;
     assert_eq!(
-        device(&portal, &format!("{third}/profil.mobileconfig"))
+        device(&portal, &format!("{third}/profile.mobileconfig"))
             .await
             .0,
         StatusCode::GONE
@@ -183,20 +183,20 @@ async fn link_liefert_seite_und_datei_ohne_anmeldung() {
 }
 
 #[tokio::test]
-async fn einmaliger_link_gilt_fuer_genau_einen_abruf() {
+async fn single_use_link_is_valid_for_exactly_one_download() {
     let portal = setup().await;
-    let id = published(&portal, "Einmal").await;
+    let id = published(&portal, "Once").await;
     let (_, page) = new_link(&portal, id, true).await;
-    // Die Seite ansehen verbraucht ihn nicht.
+    // Viewing the page does not use it up.
     assert_eq!(device(&portal, &page).await.0, StatusCode::OK);
     assert_eq!(device(&portal, &page).await.0, StatusCode::OK);
     assert_eq!(
-        device(&portal, &format!("{page}/profil.mobileconfig"))
+        device(&portal, &format!("{page}/profile.mobileconfig"))
             .await
             .0,
         StatusCode::OK
     );
-    let (status, body) = device(&portal, &format!("{page}/profil.mobileconfig")).await;
+    let (status, body) = device(&portal, &format!("{page}/profile.mobileconfig")).await;
     assert_eq!(status, StatusCode::GONE);
     assert!(!body.contains(PASSWORD));
     assert_eq!(device(&portal, &page).await.0, StatusCode::GONE);
@@ -210,11 +210,11 @@ async fn einmaliger_link_gilt_fuer_genau_einen_abruf() {
 }
 
 #[tokio::test]
-async fn protokoll_nennt_handlungen_aber_keine_geheimnisse() {
+async fn audit_log_names_actions_but_no_secrets() {
     let portal = setup().await;
     let id = published(&portal, "Mail").await;
     let (link_id, page) = new_link(&portal, id, false).await;
-    device(&portal, &format!("{page}/profil.mobileconfig")).await;
+    device(&portal, &format!("{page}/profile.mobileconfig")).await;
     portal.download(id, 1).await;
     portal
         .ok(
@@ -223,7 +223,7 @@ async fn protokoll_nennt_handlungen_aber_keine_geheimnisse() {
             None,
         )
         .await;
-    let fresh = portal.new_profile("Versuch").await;
+    let fresh = portal.new_profile("Trial").await;
     portal
         .ok(Method::DELETE, &format!("/api/profiles/{fresh}"), None)
         .await;
@@ -237,18 +237,18 @@ async fn protokoll_nennt_handlungen_aber_keine_geheimnisse() {
         .map(|e| (e["actor"].as_str().unwrap(), e["text"].as_str().unwrap()))
         .collect();
     let expected = [
-        ("admin", "Profil angelegt"),
-        ("admin", "Inhalt hinzugefügt: Mail-Konto: Privat"),
-        ("admin", "Version 1 veröffentlicht"),
-        ("admin", "Link „Erikas iPhone“ angelegt, gültig bis "),
+        ("admin", "Profile created"),
+        ("admin", "Payload added: Mail account: Private"),
+        ("admin", "Version 1 published"),
+        ("admin", "Link “Robin's iPhone” created, valid until "),
         (
-            "Gerät (Link)",
-            "Version 1 über Link „Erikas iPhone“ geladen",
+            "Device (link)",
+            "Version 1 downloaded via link “Robin's iPhone”",
         ),
-        ("admin", "Version 1 als Datei geladen"),
-        ("admin", "Link „Erikas iPhone“ widerrufen"),
-        ("admin", "Profil angelegt"),
-        ("admin", "Profil „Versuch“ gelöscht"),
+        ("admin", "Version 1 downloaded as a file"),
+        ("admin", "Link “Robin's iPhone” revoked"),
+        ("admin", "Profile created"),
+        ("admin", "Profile “Trial” deleted"),
     ];
     assert_eq!(texts.len(), expected.len(), "{texts:?}");
     for ((actor, text), (want_actor, want_text)) in texts.iter().zip(expected) {
@@ -257,7 +257,7 @@ async fn protokoll_nennt_handlungen_aber_keine_geheimnisse() {
     }
     assert!(!log.to_string().contains(PASSWORD));
 
-    // Nach Profil gefiltert fehlen die Einträge des anderen Profils.
+    // Filtered by profile, the entries of the other profile are missing.
     let only = portal
         .ok(Method::GET, &format!("/api/audit?profile_id={id}"), None)
         .await;

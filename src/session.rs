@@ -1,4 +1,4 @@
-//! Sitzungen: Zufallstoken im Cookie, in der Datenbank nur dessen Hash.
+//! Sessions: a random token in the cookie, only its hash in the database.
 
 use axum::{
     extract::FromRequestParts,
@@ -17,7 +17,7 @@ use crate::{
 
 pub const SESSION_SECONDS: i64 = 7 * 24 * 3600;
 
-/// 32 zufällige Bytes als URL-taugliche Zeichenkette.
+/// 32 random bytes as a URL-safe string.
 pub fn random_token() -> String {
     let bytes: [u8; 32] = rand::random();
     URL_SAFE_NO_PAD.encode(bytes)
@@ -64,8 +64,8 @@ pub async fn delete_expired(pool: &SqlitePool) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Namen und Attribute der beiden Cookies. Über HTTPS mit `__Host-`-Präfix, das der Browser
-/// nur mit `Secure`, `Path=/` und ohne `Domain` annimmt.
+/// Names and attributes of the two cookies. Over HTTPS with the `__Host-` prefix, which the browser
+/// accepts only with `Secure`, `Path=/` and without `Domain`.
 #[derive(Clone, Debug)]
 pub struct Cookies {
     secure: bool,
@@ -102,7 +102,7 @@ impl Cookies {
     }
 }
 
-/// Wert eines Cookies aus den Anfrage-Headern.
+/// The value of a cookie from the request headers.
 pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
@@ -115,7 +115,7 @@ pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Der angemeldete Nutzer. Ohne gültige Sitzung endet die Anfrage mit 401.
+/// The signed-in user. Without a valid session the request ends with 401.
 pub struct CurrentUser(pub User);
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -137,7 +137,7 @@ mod tests {
     use axum::http::HeaderValue;
 
     #[test]
-    fn token_sind_lang_und_verschieden() {
+    fn tokens_are_long_and_distinct() {
         let (a, b) = (random_token(), random_token());
         assert_eq!(a.len(), 43);
         assert_ne!(a, b);
@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn cookie_wird_gefunden() {
+    fn cookie_is_found() {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn cookie_attribute() {
+    fn cookie_attributes() {
         let https = Cookies::new(true);
         assert_eq!(https.session_name(), "__Host-mopo_session");
         let set = https.set(&https.session_name(), "x", 60);

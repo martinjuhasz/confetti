@@ -1,4 +1,4 @@
-//! Liefert die ins Binary eingebettete Oberfläche aus.
+//! Serves the interface that is embedded in the binary.
 
 use axum::{
     http::{StatusCode, Uri, header},
@@ -14,7 +14,7 @@ pub async fn serve(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if let Some(file) = Assets::get(path).filter(|_| !path.is_empty()) {
         let mime = mime_guess::from_path(path).first_or_octet_stream();
-        // Dateien unter _app/immutable tragen einen Hash im Namen und ändern sich nie.
+        // Files under _app/immutable carry a hash in their name and never change.
         let cache = if path.starts_with("_app/immutable/") {
             "public, max-age=31536000, immutable"
         } else {
@@ -29,7 +29,7 @@ pub async fn serve(uri: Uri) -> Response {
         )
             .into_response();
     }
-    // Fehlende Dateien mit Endung sind echte 404; alles andere ist eine Seite der Oberfläche.
+    // Missing files with an extension are real 404s; everything else is a page of the interface.
     if path
         .rsplit('/')
         .next()
@@ -48,7 +48,7 @@ pub async fn serve(uri: Uri) -> Response {
             .into_response(),
         None => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "Oberfläche nicht gebaut (frontend/build fehlt)",
+            crate::i18n::t("Interface not built (frontend/build is missing)"),
         )
             .into_response(),
     }

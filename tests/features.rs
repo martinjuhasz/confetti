@@ -1,4 +1,4 @@
-//! Phase 4: rohe Payloads, Import, Versionsvergleich und Varianten.
+//! Custom (raw) payloads, import, version comparison and variants.
 
 mod common;
 
@@ -11,12 +11,12 @@ use plist::Value as Plist;
 use serde_json::{Value, json};
 
 const RAW: &str = r#"<dict>
-  <key>PayloadType</key><string>com.example.eigen</string>
-  <key>PayloadIdentifier</key><string>wird.ersetzt</string>
-  <key>PayloadUUID</key><string>wird-ersetzt</string>
-  <key>Server</key><string>eigen.example.org</string>
-  <key>Kennwort</key><string>roh-geheim</string>
-  <key>Liste</key><array><integer>1</integer><integer>2</integer></array>
+  <key>PayloadType</key><string>com.example.custom</string>
+  <key>PayloadIdentifier</key><string>will.be.replaced</string>
+  <key>PayloadUUID</key><string>will-be-replaced</string>
+  <key>Server</key><string>custom.example.org</string>
+  <key>Passphrase</key><string>raw-secret</string>
+  <key>List</key><array><integer>1</integer><integer>2</integer></array>
 </dict>"#;
 
 async fn text(portal: &Portal, path: &str) -> (StatusCode, String) {
@@ -27,15 +27,15 @@ async fn text(portal: &Portal, path: &str) -> (StatusCode, String) {
 }
 
 #[tokio::test]
-async fn roher_payload() {
+async fn raw_payload() {
     let portal = setup().await;
-    let id = portal.new_profile("Roh").await;
+    let id = portal.new_profile("Raw").await;
     let path = format!("/api/profiles/{id}");
-    let raw = |xml: &str| json!({ "kind": "raw", "fields": { "name": "Eigenes" }, "secrets": { "xml": xml } });
+    let raw = |xml: &str| json!({ "kind": "raw", "fields": { "name": "Special" }, "secrets": { "xml": xml } });
 
     for bad in [
         "<dict><key>PayloadType</key><string>x</string>".to_owned() + &" ".repeat(20),
-        "<dict><key>Server</key><string>ohne Typ, aber lang genug</string></dict>".to_owned(),
+        "<dict><key>Server</key><string>no type, but long enough</string></dict>".to_owned(),
         "<dict><key>PayloadType</key><string>Configuration</string><key>a</key><string>b</string></dict>".to_owned(),
     ] {
         let (status, body) = portal.call(Method::POST, &format!("{path}/payloads"), Some(raw(&bad))).await;
@@ -47,30 +47,30 @@ async fn roher_payload() {
         .ok(Method::POST, &format!("{path}/payloads"), Some(raw(RAW)))
         .await;
     let payload = &created["payloads"][0];
-    assert_eq!(payload["title"], "Eigener Payload (XML): Eigenes");
-    assert_eq!(payload["fields"]["payload_type"], "com.example.eigen");
+    assert_eq!(payload["title"], "Custom payload (XML): Special");
+    assert_eq!(payload["fields"]["payload_type"], "com.example.custom");
     let payload_id = payload["id"].as_i64().unwrap();
 
-    // Der Inhalt ist geheim: weder Schnittstelle noch Vorschau geben ihn heraus.
+    // The content is secret: neither the API nor the preview reveals it.
     for p in [path.clone(), format!("{path}/preview")] {
         let (_, body) = text(&portal, &p).await;
         assert!(
-            !body.contains("roh-geheim") && !body.contains("eigen.example.org"),
+            !body.contains("raw-secret") && !body.contains("custom.example.org"),
             "{p}"
         );
     }
 
-    // Umbenennen ohne neues XML behält Inhalt und Art.
+    // Renaming without new XML keeps content and type.
     let renamed = portal
         .ok(
             Method::PUT,
             &format!("{path}/payloads/{payload_id}"),
-            Some(json!({ "fields": { "name": "Umbenannt", "payload_type": "com.example.eigen" } })),
+            Some(json!({ "fields": { "name": "Renamed", "payload_type": "com.example.custom" } })),
         )
         .await;
     assert_eq!(
         renamed["payloads"][0]["title"],
-        "Eigener Payload (XML): Umbenannt"
+        "Custom payload (XML): Renamed"
     );
 
     portal
@@ -78,10 +78,10 @@ async fn roher_payload() {
         .await;
     let profile = portal.download(id, 1).await;
     let dict = first_payload(&profile);
-    assert_eq!(dict["Kennwort"].as_string(), Some("roh-geheim"));
-    assert_eq!(dict["Liste"].as_array().unwrap().len(), 2);
-    assert_eq!(dict["PayloadType"].as_string(), Some("com.example.eigen"));
-    // Die Kennungen setzt Mopo, damit eine neue Version die alte ersetzt.
+    assert_eq!(dict["Passphrase"].as_string(), Some("raw-secret"));
+    assert_eq!(dict["List"].as_array().unwrap().len(), 2);
+    assert_eq!(dict["PayloadType"].as_string(), Some("com.example.custom"));
+    // Mopo sets the identifiers so that a new version replaces the old one.
     let uuid = created["payloads"][0]["uuid"].as_str().unwrap();
     assert_eq!(dict["PayloadUUID"].as_string(), Some(uuid));
     assert!(
@@ -110,12 +110,12 @@ fn leaves(value: &Plist, path: String, out: &mut HashMap<String, Plist>) {
     }
 }
 
-/// Importiert die beiden Sollstände, veröffentlicht sie und vergleicht das Ergebnis mit dem Original:
-/// Kein Schlüssel und kein Wert darf verloren gehen, auch kein Passwort.
+/// Imports the two golden files, publishes them and compares the result with the original:
+/// no key and no value may get lost, not even a password.
 #[tokio::test]
-async fn import_verliert_nichts() {
+async fn import_loses_nothing() {
     let portal = setup().await;
-    for (file, expected_raw) in [("alle-arten", 0), ("neue-arten", 0)] {
+    for (file, expected_raw) in [("all-kinds", 0), ("more-kinds", 0)] {
         let bytes = std::fs::read(format!(
             "{}/tests/golden/{file}.mobileconfig",
             env!("CARGO_MANIFEST_DIR")
@@ -144,7 +144,7 @@ async fn import_verliert_nichts() {
         assert_eq!(
             raw.len(),
             expected_raw,
-            "{file}: unerwartet roh übernommen: {raw:?}"
+            "{file}: unexpectedly imported as raw: {raw:?}"
         );
 
         portal
@@ -182,10 +182,10 @@ async fn import_verliert_nichts() {
         );
     }
 
-    // Zweiter Import derselben Datei: Kennung und UUIDs sind vergeben, das Profil bekommt eigene.
+    // Second import of the same file: identifier and UUIDs are taken, the profile gets its own.
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/golden/alle-arten.mobileconfig"
+        "/tests/golden/all-kinds.mobileconfig"
     ))
     .unwrap();
     let body = json!({ "file": { "name": "x.mobileconfig", "data": STANDARD.encode(&bytes) } });
@@ -194,21 +194,21 @@ async fn import_verliert_nichts() {
         .await;
     assert_eq!(again["kept_identity"], false);
 
-    // Unbekanntes bleibt unverändert als XML; ein signiertes Profil wird ausgepackt.
+    // Unknown payloads stay unchanged as XML; a signed profile is unwrapped.
     let unknown = format!(
-        "\x30\x01binaer davor<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>PayloadType</key><string>Configuration</string>\
-         <key>PayloadDisplayName</key><string>Fremd</string><key>PayloadContent</key><array>{RAW}\
+        "\x30\x01binary before<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>PayloadType</key><string>Configuration</string>\
+         <key>PayloadDisplayName</key><string>Foreign</string><key>PayloadContent</key><array>{RAW}\
          <dict><key>PayloadType</key><string>com.apple.airprint</string><key>AirPrint</key><array>\
          <dict><key>IPAddress</key><string>192.0.2.1</string><key>ResourcePath</key><string>/a</string></dict>\
          <dict><key>IPAddress</key><string>192.0.2.2</string><key>ResourcePath</key><string>/b</string></dict></array></dict>\
-         </array></dict></plist>binär danach"
+         </array></dict></plist>binary after"
     );
     let body =
-        json!({ "file": { "name": "fremd.mobileconfig", "data": STANDARD.encode(unknown) } });
+        json!({ "file": { "name": "foreign.mobileconfig", "data": STANDARD.encode(unknown) } });
     let result = portal
         .ok(Method::POST, "/api/profiles/import", Some(body))
         .await;
-    // Zwei Drucker passen nicht ins Formular (dort ist es einer); auch das bleibt roh und vollständig.
+    // Two printers do not fit the form (it has one); that stays raw and complete as well.
     assert_eq!(result["imported"][0]["mode"], "raw");
     assert_eq!(result["imported"][1]["mode"], "raw");
     let id = result["profile"]["id"].as_i64().unwrap();
@@ -222,8 +222,8 @@ async fn import_verliert_nichts() {
     let produced = portal.download(id, 1).await;
     let content = produced["PayloadContent"].as_array().unwrap();
     assert_eq!(
-        content[0].as_dictionary().unwrap()["Kennwort"].as_string(),
-        Some("roh-geheim")
+        content[0].as_dictionary().unwrap()["Passphrase"].as_string(),
+        Some("raw-secret")
     );
     assert_eq!(
         content[1].as_dictionary().unwrap()["AirPrint"]
@@ -234,7 +234,7 @@ async fn import_verliert_nichts() {
     );
 
     for bad in [
-        "kein profil",
+        "not a profile",
         "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>PayloadType</key><string>x</string></dict></plist>",
     ] {
         let body = json!({ "file": { "name": "x", "data": STANDARD.encode(bad) } });
@@ -246,9 +246,9 @@ async fn import_verliert_nichts() {
 }
 
 #[tokio::test]
-async fn versionsvergleich() {
+async fn version_comparison() {
     let portal = setup().await;
-    let id = portal.new_profile("Vergleich").await;
+    let id = portal.new_profile("Comparison").await;
     let path = format!("/api/profiles/{id}");
     let created = portal
         .ok(
@@ -259,7 +259,7 @@ async fn versionsvergleich() {
         .await;
     let payload_id = created["payloads"][0]["id"].as_i64().unwrap();
 
-    // Vor der ersten Version ist alles neu.
+    // Before the first version everything is new.
     let first = portal.ok(Method::GET, &format!("{path}/diff"), None).await;
     assert_eq!(first["from"], Value::Null);
     assert_eq!(first["changes"][0]["change"], "added");
@@ -269,8 +269,8 @@ async fn versionsvergleich() {
     let none = portal.ok(Method::GET, &format!("{path}/diff"), None).await;
     assert_eq!(none["changes"], json!([]));
 
-    // Feld, Passwort und Stammdaten ändern, einen Inhalt ergänzen.
-    let mut changed = mail("neues-passwort");
+    // Change a field, the password and the general settings, add a payload.
+    let mut changed = mail("new-password");
     changed["fields"]["in_host"] = json!("mail.example.org");
     changed["fields"]["in_ssl"] = json!(false);
     portal
@@ -284,19 +284,19 @@ async fn versionsvergleich() {
         .ok(
             Method::PUT,
             &path,
-            Some(json!({ "name": "Vergleich", "organization": "Beispiel" })),
+            Some(json!({ "name": "Comparison", "organization": "Example" })),
         )
         .await;
     portal
         .ok(
             Method::POST,
             &format!("{path}/payloads"),
-            Some(json!({ "kind": "google", "fields": { "email": "erika@example.com" } })),
+            Some(json!({ "kind": "google", "fields": { "email": "robin@example.com" } })),
         )
         .await;
 
     let (_, body) = text(&portal, &format!("{path}/diff")).await;
-    assert!(!body.contains("neues-passwort") && !body.contains(PASSWORD));
+    assert!(!body.contains("new-password") && !body.contains(PASSWORD));
     let diff: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(diff["from"], 1);
     let changes = diff["changes"].as_array().unwrap();
@@ -307,9 +307,9 @@ async fn versionsvergleich() {
     assert_eq!(
         titles,
         [
-            ("Allgemein", "changed"),
-            ("Mail-Konto: Privat", "changed"),
-            ("Google-Konto: erika@example.com", "added")
+            ("General", "changed"),
+            ("Mail account: Private", "changed"),
+            ("Google account: robin@example.com", "added")
         ]
     );
     let line = |label: &str| {
@@ -325,13 +325,13 @@ async fn versionsvergleich() {
         line("Server"),
         json!({ "label": "Server", "before": "imap.example.org", "after": "mail.example.org" })
     );
-    assert_eq!(line("Verschlüsselte Verbindung (TLS)")["after"], "Nein");
+    assert_eq!(line("Encrypted connection (TLS)")["after"], "No");
     assert_eq!(
-        line("Passwort"),
-        json!({ "label": "Passwort", "before": "gespeichert", "after": "geändert" })
+        line("Password"),
+        json!({ "label": "Password", "before": "stored", "after": "changed" })
     );
 
-    // Zwischen zwei Versionen: derselbe Vergleich, und ein entfernter Inhalt.
+    // Between two versions: the same comparison, and a removed payload.
     portal
         .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
@@ -360,44 +360,45 @@ async fn versionsvergleich() {
         .await;
     assert_eq!(
         three["changes"],
-        json!([{ "title": "Mail-Konto: Privat", "change": "removed", "lines": [] }])
+        json!([{ "title": "Mail account: Private", "change": "removed", "lines": [] }])
     );
 }
 
 #[tokio::test]
-async fn varianten() {
+async fn variants() {
     let portal = setup().await;
-    let id = portal.new_profile("Familien-Mail").await;
+    let id = portal.new_profile("Family mail").await;
     let path = format!("/api/profiles/{id}");
     let account = json!({
         "kind": "mail",
         "fields": {
-            "description": "Mail", "name": "{{name}}", "email": "{{benutzer}}@example.org",
-            "in_host": "imap.example.org", "in_username": "{{benutzer}}",
-            "out_host": "smtp.example.org", "out_username": "{{benutzer}}"
+            "description": "Mail", "name": "{{name}}", "email": "{{user}}@example.org",
+            "in_host": "imap.example.org", "in_username": "{{user}}",
+            "out_host": "smtp.example.org", "out_username": "{{user}}"
         },
-        "secrets": { "in_password": "{{passwort}}" }
+        "secrets": { "in_password": "{{password}}" }
     });
     portal
         .ok(Method::POST, &format!("{path}/payloads"), Some(account))
         .await;
 
-    // Ein Platzhalter, den das Profil nicht kennt, verhindert das Veröffentlichen.
+    // A placeholder the profile does not know prevents publishing.
     let (status, body) = portal
         .call(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(
-        body["message"].as_str().unwrap().contains("Platzhalter {{"),
+        body["message"].as_str().unwrap().contains("placeholder {{"),
         "{body}"
     );
 
     let variables = json!({ "variables": [
         { "key": "name", "label": "Name" },
-        { "key": "benutzer", "label": "Benutzername" },
-        { "key": "passwort", "label": "Passwort", "secret": true }
+        { "key": "user", "label": "User name" },
+        { "key": "password", "label": "Password", "secret": true }
     ] });
     for bad in [
+        // Deliberately an uppercase letter and a non-ASCII one: neither is allowed in a key.
         json!([{ "key": "Groß", "label": "x" }]),
         json!([{ "key": "a", "label": "x" }, { "key": "a", "label": "y" }]),
     ] {
@@ -417,76 +418,76 @@ async fn varianten() {
         .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
 
-    let values_of = |name: &str, user: &str, pw: Value| json!({ "name": name, "values": { "name": name, "benutzer": user, "fremd": "x" }, "secrets": { "passwort": pw } });
-    let with_erika = portal
+    let values_of = |name: &str, user: &str, pw: Value| json!({ "name": name, "values": { "name": name, "user": user, "unknown": "x" }, "secrets": { "password": pw } });
+    let with_robin = portal
         .ok(
             Method::POST,
             &format!("{path}/variants"),
-            Some(values_of("Erika", "erika", json!("erika-geheim"))),
+            Some(values_of("Robin", "robin", json!("robin-secret"))),
         )
         .await;
-    let erika = with_erika["variants"][0]["id"].as_i64().unwrap();
-    assert_eq!(with_erika["variants"][0]["complete"], true);
+    let robin = with_robin["variants"][0]["id"].as_i64().unwrap();
+    assert_eq!(with_robin["variants"][0]["complete"], true);
     assert_eq!(
-        with_erika["variants"][0]["values"],
-        json!({ "name": "Erika", "benutzer": "erika" })
+        with_robin["variants"][0]["values"],
+        json!({ "name": "Robin", "user": "robin" })
     );
-    let with_max = portal
+    let with_kim = portal
         .ok(
             Method::POST,
             &format!("{path}/variants"),
-            Some(values_of("Max", "max", Value::Null)),
+            Some(values_of("Kim", "kim", Value::Null)),
         )
         .await;
-    let max = with_max["variants"]
+    let kim = with_kim["variants"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|v| v["name"] == "Max")
+        .find(|v| v["name"] == "Kim")
         .unwrap()
         .clone();
-    assert_eq!(max["complete"], false);
-    let max = max["id"].as_i64().unwrap();
+    assert_eq!(kim["complete"], false);
+    let kim = kim["id"].as_i64().unwrap();
     let (status, _) = portal
         .call(
             Method::POST,
             &format!("{path}/variants"),
-            Some(values_of("Erika", "x", Value::Null)),
+            Some(values_of("Robin", "x", Value::Null)),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
-    // Kein geheimer Wert verlässt den Dienst über die Schnittstelle.
+    // No secret value leaves the service through the API.
     let (_, detail) = text(&portal, &path).await;
-    assert!(!detail.contains("erika-geheim"));
+    assert!(!detail.contains("robin-secret"));
 
-    // Ohne Variante gibt es die Datei nicht; mit Variante sind ihre Werte eingesetzt.
+    // Without a variant there is no file; with a variant its values are filled in.
     let (status, _) = text(&portal, &format!("{path}/versions/1/download")).await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, file) = text(
         &portal,
-        &format!("{path}/versions/1/download?variant={erika}"),
+        &format!("{path}/versions/1/download?variant={robin}"),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     for expected in [
-        "<string>erika@example.org</string>",
-        "<string>erika-geheim</string>",
-        "<string>Erika</string>",
+        "<string>robin@example.org</string>",
+        "<string>robin-secret</string>",
+        "<string>Robin</string>",
     ] {
-        assert!(file.contains(expected), "{expected} fehlt");
+        assert!(file.contains(expected), "{expected} is missing");
     }
     assert!(!file.contains("{{"));
-    // Unvollständige Werte: verständliche Absage statt eines halben Profils.
+    // Incomplete values: an understandable refusal instead of half a profile.
     let (status, body) = text(
         &portal,
-        &format!("{path}/versions/1/download?variant={max}"),
+        &format!("{path}/versions/1/download?variant={kim}"),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert!(body.contains("Max") && body.contains("Passwort"), "{body}");
+    assert!(body.contains("Kim") && body.contains("Password"), "{body}");
 
-    // Ein Link gehört zu einer Variante.
+    // A link belongs to a variant.
     let link = |variant: Value| json!({ "label": "iPhone", "hours": 24, "variant_id": variant });
     let (status, body) = portal
         .call(
@@ -501,7 +502,7 @@ async fn varianten() {
         .call(
             Method::POST,
             &format!("{path}/links"),
-            Some(link(json!(max))),
+            Some(link(json!(kim))),
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -509,10 +510,10 @@ async fn varianten() {
         .ok(
             Method::POST,
             &format!("{path}/links"),
-            Some(link(json!(erika))),
+            Some(link(json!(robin))),
         )
         .await;
-    assert_eq!(created["link"]["variant"], "Erika");
+    assert_eq!(created["link"]["variant"], "Robin");
     let page = created["url"]
         .as_str()
         .unwrap()
@@ -521,40 +522,40 @@ async fn varianten() {
         .to_owned();
     let (status, bytes) = portal.raw(Method::GET, &page, None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(String::from_utf8_lossy(&bytes).contains("Erika · Version 1"));
+    assert!(String::from_utf8_lossy(&bytes).contains("Robin · Version 1"));
     let (status, bytes) = portal
         .raw(
             Method::GET,
-            &format!("{page}/profil.mobileconfig"),
+            &format!("{page}/profile.mobileconfig"),
             None,
             None,
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(String::from_utf8_lossy(&bytes).contains("erika-geheim"));
+    assert!(String::from_utf8_lossy(&bytes).contains("robin-secret"));
 
-    // Ein neuer Wert gilt sofort, ohne neue Version.
+    // A new value applies at once, without a new version.
     portal
         .ok(
             Method::PUT,
-            &format!("{path}/variants/{erika}"),
-            Some(values_of("Erika", "erika", json!("ganz-neu"))),
+            &format!("{path}/variants/{robin}"),
+            Some(values_of("Robin", "robin", json!("brand-new"))),
         )
         .await;
     let (_, bytes) = portal
         .raw(
             Method::GET,
-            &format!("{page}/profil.mobileconfig"),
+            &format!("{page}/profile.mobileconfig"),
             None,
             None,
         )
         .await;
     let file = String::from_utf8_lossy(&bytes);
-    assert!(file.contains("ganz-neu") && !file.contains("erika-geheim"));
+    assert!(file.contains("brand-new") && !file.contains("robin-secret"));
 
-    // Mit der Variante verschwinden ihr Link und ihre Werte.
+    // With the variant, its link and its values disappear.
     portal
-        .ok(Method::DELETE, &format!("{path}/variants/{erika}"), None)
+        .ok(Method::DELETE, &format!("{path}/variants/{robin}"), None)
         .await;
     let (status, _) = portal.raw(Method::GET, &page, None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -564,14 +565,14 @@ async fn varianten() {
         .unwrap();
     assert_eq!(left, 0);
 
-    // Eine Kopie behält die Platzhalter, aber nicht die Varianten.
+    // A copy keeps the placeholders but not the variants.
     let copy = portal
         .ok(Method::POST, &format!("{path}/duplicate"), None)
         .await;
     assert_eq!(copy["variables"].as_array().unwrap().len(), 3);
     assert_eq!(copy["variants"], json!([]));
 
-    // Ein entfernter Platzhalter nimmt seine Werte mit.
+    // A removed placeholder takes its values with it.
     portal
         .ok(
             Method::PUT,
@@ -580,5 +581,5 @@ async fn varianten() {
         )
         .await;
     let after = portal.ok(Method::GET, &path, None).await;
-    assert_eq!(after["variants"][0]["values"], json!({ "name": "Max" }));
+    assert_eq!(after["variants"][0]["values"], json!({ "name": "Kim" }));
 }

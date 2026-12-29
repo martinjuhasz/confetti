@@ -1,8 +1,10 @@
+import { locale, t } from './i18n';
+
 export interface User {
 	id: number;
 	name: string;
 	email: string | null;
-	/** Unix-Sekunden */
+	/** Unix seconds */
 	last_login_at: number;
 }
 
@@ -14,19 +16,19 @@ export type FieldInput =
 	| { type: 'secret'; min: number; max: number }
 	| { type: 'file'; format: string; accept: string; max_bytes: number; secret: boolean }
 	| { type: 'list'; format: string; max_items: number }
-	/** Verweis auf einen anderen Inhalt desselben Profils, gespeichert als dessen UUID. */
+	/** Reference to another payload of the same profile, stored as its UUID. */
 	| { type: 'ref'; kinds: string[] };
 
 export interface FieldSpec {
 	key: string;
 	label: string;
 	help: string | null;
-	/** Zwischenüberschrift, die vor diesem Feld beginnt. */
+	/** Subheading that starts before this field. */
 	group: string | null;
 	input: FieldInput;
 	required: boolean;
 	default: string | number | boolean | null;
-	/** Nur sichtbar, wenn das genannte Feld einen der Werte hat. */
+	/** Only visible if the named field has one of the values. */
 	show_if: [field: string, values: string[]] | null;
 	multiline: boolean;
 }
@@ -34,7 +36,7 @@ export interface FieldSpec {
 export interface KindSpec {
 	id: string;
 	label: string;
-	/** Gruppe in der Auswahl der Arten. */
+	/** Group in the list of kinds. */
 	category: string;
 	notice: string | null;
 	summary: string;
@@ -43,7 +45,7 @@ export interface KindSpec {
 
 export interface StoredFile {
 	name: string;
-	/** Base64; fehlt bei geheimen Dateien. */
+	/** Base64; absent for secret files. */
 	data?: string;
 }
 
@@ -53,7 +55,7 @@ export interface Payload {
 	kind: string;
 	title: string;
 	fields: Record<string, string | number | boolean | string[] | StoredFile>;
-	/** Namen der gespeicherten Geheimnisse; die Werte gibt der Dienst nicht heraus. */
+	/** Names of the stored secrets; the service never returns their values. */
 	secrets: string[];
 }
 
@@ -75,7 +77,7 @@ export interface ProfileSummary {
 	name: string;
 	description: string;
 	organization: string;
-	/** JJJJ-MM-TT; an diesem Tag entfernt das Gerät das Profil von selbst. */
+	/** YYYY-MM-DD; on this day the device removes the profile on its own. */
 	removal_date: string | null;
 	consent_text: string;
 	identifier: string;
@@ -87,21 +89,21 @@ export interface ProfileSummary {
 	published_at: number | null;
 }
 
-/** Ein Platzhalter `{{key}}`, der je Variante einen eigenen Wert bekommt. */
+/** A placeholder `{{key}}` that gets its own value per variant. */
 export interface Variable {
 	key: string;
 	label: string;
 	secret: boolean;
 }
 
-/** Eine Variante des Profils: ein Satz Werte für die Platzhalter, zum Beispiel je Person oder Gerät. */
+/** A variant of the profile: one set of values for the placeholders, for example per person or device. */
 export interface Variant {
 	id: number;
 	name: string;
 	values: Record<string, string>;
-	/** Schlüssel der gespeicherten geheimen Werte; die Werte gibt der Dienst nicht heraus. */
+	/** Keys of the stored secret values; the service never returns the values. */
 	secrets: string[];
-	/** Für jeden Platzhalter ist ein Wert da. */
+	/** There is a value for every placeholder. */
 	complete: boolean;
 }
 
@@ -125,9 +127,9 @@ export interface DiffChange {
 }
 
 export interface Diff {
-	/** Ältere Seite; `null`, wenn es keine gibt. */
+	/** Older side; `null` if there is none. */
 	from: number | null;
-	/** Neuere Seite; `null` ist der Entwurf. */
+	/** Newer side; `null` is the draft. */
 	to: number | null;
 	changes: DiffChange[];
 }
@@ -135,7 +137,7 @@ export interface Diff {
 export interface ImportResult {
 	profile: Profile;
 	imported: { title: string; mode: 'form' | 'raw' }[];
-	/** Kennung und UUID des Originals übernommen: Das Profil ersetzt am Gerät das bisherige. */
+	/** Identifier and UUID taken over from the original: on the device the profile replaces the previous one. */
 	kept_identity: boolean;
 }
 
@@ -150,12 +152,12 @@ export interface DownloadLink {
 	use_count: number;
 	last_used_at: number | null;
 	last_version: number | null;
-	/** Name der Variante, deren Werte der Link ausliefert. */
+	/** Name of the variant whose values the link delivers. */
 	variant: string | null;
 	status: LinkStatus;
 }
 
-/** Antwort beim Anlegen: Adresse und QR-Code gibt es nur dieses eine Mal. */
+/** Response on creation: the URL and the QR code are only available this one time. */
 export interface CreatedLink {
 	link: DownloadLink;
 	url: string;
@@ -180,25 +182,25 @@ export class ApiError extends Error {
 	constructor(
 		public status: number,
 		message: string,
-		/** Fehler je Feld bei Status 422. */
+		/** Per-field errors for status 422. */
 		public fields: FieldProblem[] = []
 	) {
 		super(message);
 	}
 }
 
-/** Ruft die JSON-Schnittstelle auf. Wirft `ApiError` bei jedem Status außerhalb von 2xx. */
+/** Calls the JSON API. Throws `ApiError` for any status outside 2xx. */
 export async function api<T>(path: string, init?: RequestInit, fetchFn: typeof fetch = fetch): Promise<T> {
 	const response = await fetchFn(`/api${path}`, init);
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new ApiError(response.status, body?.message ?? `Fehler ${response.status}`, body?.fields ?? []);
+		throw new ApiError(response.status, body?.message ?? t('Error {status}', { status: response.status }), body?.fields ?? []);
 	}
 	if (response.status === 204) return undefined as T;
 	return response.json();
 }
 
-/** Ändernder Aufruf mit JSON-Körper. */
+/** Mutating call with a JSON body. */
 export function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
 	return api<T>(path, {
 		method,
@@ -208,17 +210,17 @@ export function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: 
 }
 
 export function formatTime(unixSeconds: number): string {
-	return new Date(unixSeconds * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+	return new Date(unixSeconds * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** Stand eines Profils in Worten. */
+/** State of a profile in words. */
 export function profileStatus(p: ProfileSummary): { text: string; tone: 'ok' | 'warn' | '' } {
-	if (p.latest_version === null) return { text: 'Entwurf', tone: '' };
-	if (p.draft_dirty) return { text: `Version ${p.latest_version}, Entwurf geändert`, tone: 'warn' };
-	return { text: `Version ${p.latest_version}`, tone: 'ok' };
+	if (p.latest_version === null) return { text: t('Draft'), tone: '' };
+	if (p.draft_dirty) return { text: t('Version {version}, draft changed', { version: p.latest_version }), tone: 'warn' };
+	return { text: t('Version {version}', { version: p.latest_version }), tone: 'ok' };
 }
 
-/** Liest eine Datei als Base64. */
+/** Reads a file as Base64. */
 export async function readFile(file: File): Promise<Required<StoredFile>> {
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let binary = '';

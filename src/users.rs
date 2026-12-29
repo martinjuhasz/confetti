@@ -1,11 +1,11 @@
-//! Nutzer. Jeder Nutzer ist Admin; wer nicht in der Admin-Gruppe ist, kommt gar nicht erst hinein.
+//! Users. Every user is an admin; whoever is not in the admin group does not get in at all.
 
 use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::db::now;
 
-/// Zugang hat, wer in der Admin-Gruppe des OIDC-Anbieters ist. Alle anderen werden abgewiesen.
+/// Access is granted to members of the admin group at the OIDC provider. Everyone else is turned away.
 pub fn is_admin<S: AsRef<str>>(groups: &[S], admin_group: &str) -> bool {
     groups.iter().any(|g| g.as_ref() == admin_group)
 }
@@ -31,7 +31,7 @@ fn from_row((id, name, email, last_login_at): UserRow) -> User {
 
 const COLUMNS: &str = "id, name, email, last_login_at";
 
-/// Legt den Nutzer bei der ersten Anmeldung an und frischt sonst Name und E-Mail auf.
+/// Creates the user on the first sign-in and otherwise refreshes name and email.
 pub async fn upsert_on_login(
     pool: &SqlitePool,
     subject: &str,
@@ -75,11 +75,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zugang_aus_gruppen() {
-        assert!(is_admin(&["familie", "mopo-admins"], "mopo-admins"));
-        assert!(!is_admin(&["familie"], "mopo-admins"));
+    fn access_from_groups() {
+        assert!(is_admin(&["family", "mopo-admins"], "mopo-admins"));
+        assert!(!is_admin(&["family"], "mopo-admins"));
         assert!(!is_admin::<&str>(&[], "mopo-admins"));
-        // Kein Teiltreffer und keine Großschreibung als Treffer.
+        // Neither a partial match nor a different case counts.
         assert!(!is_admin(
             &["mopo-admins-test", "Mopo-Admins"],
             "mopo-admins"

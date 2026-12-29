@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use mopo::{AppState, app, config::Config, db};
+use mopo::{AppState, app, config::Config, db, i18n};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -10,13 +10,20 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    // "mopo healthcheck" fragt den laufenden Dienst ab; für den HEALTHCHECK im Image, das keine Shell hat.
+    // "mopo healthcheck" asks the running service; for the HEALTHCHECK of the image, which has no shell.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         return healthcheck().await;
     }
 
     let config = Config::from_env()?;
-    tracing::info!(listen = %config.listen, public_url = %config.public_url, issuer = %config.oidc.issuer, "Mopo startet");
+    if let Ok(code) = std::env::var("MOPO_LANG")
+        && !code.trim().is_empty()
+    {
+        let lang = i18n::Lang::parse(&code)
+            .with_context(|| format!("MOPO_LANG must be en or de, not {code}"))?;
+        i18n::set(lang);
+    }
+    tracing::info!(listen = %config.listen, public_url = %config.public_url, issuer = %config.oidc.issuer, "Mopo is starting");
     let pool = db::open(&config.data_dir).await?;
     config.master_key.verify(&pool).await?;
     let listen = config.listen;
@@ -24,7 +31,7 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind(listen)
         .await
-        .with_context(|| format!("{listen} belegen"))?;
+        .with_context(|| format!("cannot bind {listen}"))?;
     axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown())
         .await?;
@@ -43,7 +50,7 @@ async fn healthcheck() -> Result<()> {
     stream.read_to_string(&mut response).await?;
     anyhow::ensure!(
         response.starts_with("HTTP/1.0 200") || response.starts_with("HTTP/1.1 200"),
-        "nicht gesund"
+        "not healthy"
     );
     Ok(())
 }
@@ -60,5 +67,5 @@ async fn shutdown() {
     #[cfg(not(unix))]
     let terminate = std::future::pending::<Option<()>>();
     tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
-    tracing::info!("Mopo beendet sich");
+    tracing::info!("Mopo is shutting down");
 }

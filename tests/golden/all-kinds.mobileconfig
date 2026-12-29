@@ -14,13 +14,13 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000001</string>
 			<key>PayloadDisplayName</key>
-			<string>Mail-Konto: Privat</string>
+			<string>Mail account: Private</string>
 			<key>EmailAccountDescription</key>
-			<string>Privat</string>
+			<string>Private</string>
 			<key>EmailAccountName</key>
-			<string>Erika Beispiel</string>
+			<string>Robin Example</string>
 			<key>EmailAddress</key>
-			<string>erika@example.org</string>
+			<string>robin@example.org</string>
 			<key>EmailAccountType</key>
 			<string>EmailTypeIMAP</string>
 			<key>IncomingMailServerHostName</key>
@@ -32,9 +32,9 @@
 			<key>IncomingMailServerAuthentication</key>
 			<string>EmailAuthPassword</string>
 			<key>IncomingMailServerUsername</key>
-			<string>erika</string>
+			<string>robin</string>
 			<key>IncomingPassword</key>
-			<string>eingang</string>
+			<string>incoming-secret</string>
 			<key>OutgoingMailServerHostName</key>
 			<string>smtp.example.org</string>
 			<key>OutgoingMailServerPortNumber</key>
@@ -44,11 +44,11 @@
 			<key>OutgoingMailServerAuthentication</key>
 			<string>EmailAuthPassword</string>
 			<key>OutgoingMailServerUsername</key>
-			<string>erika</string>
+			<string>robin</string>
 			<key>OutgoingPasswordSameAsIncomingPassword</key>
 			<false/>
 			<key>OutgoingPassword</key>
-			<string>ausgang</string>
+			<string>outgoing-secret</string>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -60,9 +60,9 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000002</string>
 			<key>PayloadDisplayName</key>
-			<string>Kalender (CalDAV): Kalender</string>
+			<string>Calendar (CalDAV): Calendar</string>
 			<key>CalDAVAccountDescription</key>
-			<string>Kalender</string>
+			<string>Calendar</string>
 			<key>CalDAVHostName</key>
 			<string>dav.example.org</string>
 			<key>CalDAVPort</key>
@@ -70,11 +70,11 @@
 			<key>CalDAVUseSSL</key>
 			<true/>
 			<key>CalDAVPrincipalURL</key>
-			<string>https://dav.example.org/principals/erika/</string>
+			<string>https://dav.example.org/principals/robin/</string>
 			<key>CalDAVUsername</key>
-			<string>erika</string>
+			<string>robin</string>
 			<key>CalDAVPassword</key>
-			<string>kalender</string>
+			<string>caldav-secret</string>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -86,15 +86,15 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000003</string>
 			<key>PayloadDisplayName</key>
-			<string>Kontakte (CardDAV): Kontakte</string>
+			<string>Contacts (CardDAV): Contacts</string>
 			<key>CardDAVAccountDescription</key>
-			<string>Kontakte</string>
+			<string>Contacts</string>
 			<key>CardDAVHostName</key>
 			<string>dav.example.org</string>
 			<key>CardDAVUseSSL</key>
 			<true/>
 			<key>CardDAVUsername</key>
-			<string>erika</string>
+			<string>robin</string>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -106,11 +106,11 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000004</string>
 			<key>PayloadDisplayName</key>
-			<string>Kalender-Abo: Müllabfuhr</string>
+			<string>Calendar subscription: Jörg&apos;s calendar</string>
 			<key>SubCalAccountDescription</key>
-			<string>Müllabfuhr</string>
+			<string>Jörg&apos;s calendar</string>
 			<key>SubCalAccountHostName</key>
-			<string>https://example.org/muell.ics</string>
+			<string>https://example.org/calendar.ics</string>
 			<key>SubCalAccountUseSSL</key>
 			<true/>
 		</dict>
@@ -124,13 +124,13 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000005</string>
 			<key>PayloadDisplayName</key>
-			<string>WLAN: Zuhause</string>
+			<string>Wi-Fi: Home</string>
 			<key>SSID_STR</key>
-			<string>Zuhause</string>
+			<string>Home</string>
 			<key>EncryptionType</key>
 			<string>WPA2</string>
 			<key>Password</key>
-			<string>wlan-passwort</string>
+			<string>wifi-password</string>
 			<key>AutoJoin</key>
 			<true/>
 			<key>HIDDEN_NETWORK</key>
@@ -148,7 +148,7 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000006</string>
 			<key>PayloadDisplayName</key>
-			<string>Zertifikat: ca.cer</string>
+			<string>Certificate: ca.cer</string>
 			<key>PayloadContent</key>
 			<data>
 			MAMCAQE=
@@ -166,7 +166,7 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000007</string>
 			<key>PayloadDisplayName</key>
-			<string>Identität (Zertifikat mit Schlüssel): erika.p12</string>
+			<string>Identity (certificate with key): robin.p12</string>
 			<key>PayloadContent</key>
 			<data>
 			MAA=
@@ -174,7 +174,7 @@
 			<key>Password</key>
 			<string>p12</string>
 			<key>PayloadCertificateFileName</key>
-			<string>erika.p12</string>
+			<string>robin.p12</string>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -186,7 +186,7 @@
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000008</string>
 			<key>PayloadDisplayName</key>
-			<string>Web-Clip: Portal</string>
+			<string>Web clip: Portal</string>
 			<key>Label</key>
 			<string>Portal</string>
 			<key>URL</key>
@@ -202,15 +202,15 @@
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>Konten für das iPhone
+	<string>Accounts for the iPhone
 
-Version 3 vom 29.12.2026</string>
+Version 3 of 2026-12-29</string>
 	<key>PayloadDisplayName</key>
-	<string>Familie Beispiel</string>
+	<string>Example Family</string>
 	<key>PayloadIdentifier</key>
 	<string>org.example.mopo.test</string>
 	<key>PayloadOrganization</key>
-	<string>Beispiel</string>
+	<string>Example</string>
 	<key>PayloadType</key>
 	<string>Configuration</string>
 	<key>PayloadUUID</key>

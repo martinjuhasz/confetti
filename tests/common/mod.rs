@@ -1,4 +1,4 @@
-//! Gemeinsames Gerüst der Tests über die Router-Kette.
+//! Shared scaffolding of the tests that go through the router chain.
 #![allow(dead_code)]
 
 use axum::{
@@ -18,7 +18,7 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 pub const ORIGIN: &str = "https://mopo.example.org";
-pub const PASSWORD: &str = "Kl4rtext-Passwort";
+pub const PASSWORD: &str = "Pl4intext-Password";
 
 pub struct Portal {
     pub app: Router,
@@ -52,7 +52,7 @@ pub async fn login_as(pool: &SqlitePool, subject: &str) -> String {
         .await
         .unwrap();
     let token = session::create(pool, user.id).await.unwrap();
-    // Über HTTPS trägt das Cookie das Präfix `__Host-`.
+    // Over HTTPS the cookie carries the `__Host-` prefix.
     format!("__Host-mopo_session={token}")
 }
 
@@ -92,7 +92,7 @@ impl Portal {
         )
     }
 
-    /// Anfrage als Admin; liefert Status und JSON (oder `null` bei leerem Körper).
+    /// Request as admin; returns status and JSON (or `null` for an empty body).
     pub async fn call(
         &self,
         method: Method,
@@ -140,7 +140,7 @@ pub fn mail(password: &str) -> Value {
     json!({
         "kind": "mail",
         "fields": {
-            "description": "Privat", "email": "person@example.org",
+            "description": "Private", "email": "person@example.org",
             "in_host": "imap.example.org", "in_port": 993, "in_username": "person",
             "out_host": "smtp.example.org", "out_port": 587, "out_username": "person"
         },
