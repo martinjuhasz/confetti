@@ -1,16 +1,14 @@
-//! Weg A, die manuelle Auslieferung: Download-Links mit Anleitungsseite und der Abruf durch Leser.
+//! Weg A, die manuelle Auslieferung: Download-Links mit Anleitungsseite.
 //!
 //! Ein Link liefert immer die neueste veröffentlichte Version. Wer den Link hat, bekommt die Passwörter
 //! im Klartext; deshalb laufen Links ab, lassen sich widerrufen und stehen nur als Hash in der Datenbank.
-
-use std::collections::HashMap;
 
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{delete, get, put},
+    routing::{delete, get},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,8 +20,7 @@ use crate::{
     payloads::FieldError,
     profiles::{self, VersionFile},
     render::german_date,
-    session::{self, AdminUser, CurrentUser},
-    users::{Role, User},
+    session::{self, CurrentUser},
     variants,
 };
 
@@ -31,10 +28,6 @@ pub fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/profiles/{id}/links", get(list_links).post(create_link))
         .route("/profiles/{id}/links/{link_id}", delete(revoke_link))
-        .route("/profiles/{id}/grants", get(list_grants).put(set_grants))
-        .route("/users/{id}", put(update_user))
-        .route("/shared", get(shared))
-        .route("/shared/{id}/download", get(shared_download))
         .route("/audit", get(audit::list))
 }
 
@@ -68,8 +61,8 @@ pub struct Link {
     pub use_count: i64,
     pub last_used_at: Option<i64>,
     pub last_version: Option<i64>,
-    /// Die Person, deren Werte der Link ausliefert.
-    pub person: Option<String>,
+    /// Name der Variante, deren Werte der Link ausliefert.
+    pub variant: Option<String>,
     /// `active`, `expired`, `revoked` oder `used`.
     pub status: &'static str,
 }
@@ -118,7 +111,7 @@ fn link(row: LinkRow) -> Link {
         use_count,
         last_used_at,
         last_version,
-        person,
+        variant,
     ) = row;
     Link {
         id,
@@ -129,13 +122,13 @@ fn link(row: LinkRow) -> Link {
         use_count,
         last_used_at,
         last_version,
-        person,
+        variant,
         status: link_status(single_use, expires_at, revoked_at, use_count),
     }
 }
 
 async fn list_links(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<Link>>, ApiError> {
@@ -156,14 +149,14 @@ struct LinkInput {
     hours: i64,
     #[serde(default)]
     single_use: bool,
-    /// Person, deren Werte der Link ausliefert; nötig, wenn das Profil Platzhalter hat.
+    /// Variante, deren Werte der Link ausliefert; nötig, wenn das Profil Platzhalter hat.
     #[serde(default)]
     variant_id: Option<i64>,
 }
 
 /// Legt einen Link an. Adresse und QR-Code gibt es nur in dieser Antwort; gespeichert wird der Hash.
 async fn create_link(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<LinkInput>,
@@ -207,11 +200,11 @@ async fn create_link(
         (true, None) => {
             return Err(ApiError::Invalid(vec![FieldError {
                 field: "variant_id".into(),
-                message: "Bitte die Person wählen, für die der Link ist.".into(),
+                message: "Bitte die Variante wählen, die der Link ausliefert.".into(),
             }]));
         }
         (true, Some(variant)) => {
-            // Prüft zugleich, dass die Person zu diesem Profil gehört und alle Werte hat.
+            // Prüft zugleich, dass die Variante zu diesem Profil gehört und alle Werte hat.
             variants::values(&state, id, variant).await?;
             Some(variant)
         }
@@ -259,7 +252,7 @@ async fn create_link(
 }
 
 async fn revoke_link(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, link_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
@@ -396,7 +389,7 @@ async fn open_link(state: &AppState, token: &str) -> Result<OpenLink, Response> 
         return Err(unavailable(StatusCode::GONE, reason));
     }
     let file = match profiles::version_file(state, profile_id, None, variant_id).await {
-        // Platzhalter ohne Person oder ohne vollständige Werte: Die Einzelheiten gehen nur den Admin an.
+        // Platzhalter ohne Variante oder ohne vollständige Werte: Die Einzelheiten gehen nur den Admin an.
         Err(ApiError::Conflict(_)) => {
             return Err(unavailable(
                 StatusCode::CONFLICT,
@@ -444,7 +437,7 @@ async fn landing(State(state): State<AppState>, Path(token): Path<String>) -> Re
     };
     let body = format!(
         r#"<h1>{name}</h1>
-<p class="muted">{person}Version {number} vom {date}</p>
+<p class="muted">{variant}Version {number} vom {date}</p>
 <p>Dieses Profil richtet Konten und Einstellungen auf deinem iPhone oder iPad ein.</p>
 <a class="button" href="/p/{token}/profil.mobileconfig">Profil laden</a>
 <ol>
@@ -459,8 +452,8 @@ Ist „Schutz für gestohlene Geräte“ eingeschaltet, verlangt iOS außerhalb 
 Um später zu aktualisieren, lädst du das Profil einfach erneut; es ersetzt das alte.</p></div>
 <p class="muted" style="margin-top:1rem">Der Link gilt {remaining}.{once}</p>"#,
         name = escape(&link.file.profile_name),
-        person = match &link.file.person {
-            Some(person) => format!("Für {} · ", escape(person)),
+        variant = match &link.file.variant_name {
+            Some(variant) => format!("{} · ", escape(variant)),
             None => String::new(),
         },
         number = link.file.number,
@@ -510,224 +503,4 @@ async fn link_download(State(state): State<AppState>, Path(token): Path<String>)
     )
     .await;
     link.file.into_response()
-}
-
-// ---------------------------------------------------------------- Leser
-
-/// Darf dieser Nutzer das Profil sehen und laden?
-async fn may_read(state: &AppState, user: &User, profile_id: i64) -> Result<bool, ApiError> {
-    if user.role == Role::Admin || user.all_profiles {
-        return Ok(true);
-    }
-    let row: Option<(i64,)> =
-        sqlx::query_as("SELECT 1 FROM profile_grants WHERE profile_id = ? AND user_id = ?")
-            .bind(profile_id)
-            .bind(user.id)
-            .fetch_optional(&state.db)
-            .await?;
-    Ok(row.is_some())
-}
-
-#[derive(Debug, Serialize)]
-struct SharedProfile {
-    id: i64,
-    name: String,
-    description: String,
-    version: i64,
-    published_at: i64,
-    /// Falsch, wenn das Profil je Person ausgeliefert wird und diesem Nutzer keine Person zugeordnet ist.
-    loadable: bool,
-}
-
-/// Die Profile, die der angemeldete Nutzer laden darf: veröffentlicht, nicht archiviert, für ihn freigegeben.
-async fn shared(
-    CurrentUser(user): CurrentUser,
-    State(state): State<AppState>,
-) -> Result<Json<Vec<SharedProfile>>, ApiError> {
-    let everything = user.role == Role::Admin || user.all_profiles;
-    type Row = (i64, String, String, i64, i64, bool, Option<i64>);
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.id, p.name, p.description, v.number, v.published_at, p.variables != '[]',
-                (SELECT g.variant_id FROM profile_grants g WHERE g.profile_id = p.id AND g.user_id = ?2)
-         FROM profiles p JOIN profile_versions v ON v.profile_id = p.id
-         WHERE p.archived_at IS NULL
-           AND v.number = (SELECT MAX(number) FROM profile_versions WHERE profile_id = p.id)
-           AND (?1 OR EXISTS (SELECT 1 FROM profile_grants g WHERE g.profile_id = p.id AND g.user_id = ?2))
-         ORDER BY p.name COLLATE NOCASE, p.id",
-    )
-    .bind(everything)
-    .bind(user.id)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(
-                |(id, name, description, version, published_at, per_person, variant)| {
-                    SharedProfile {
-                        id,
-                        name,
-                        description,
-                        version,
-                        published_at,
-                        loadable: !per_person || variant.is_some(),
-                    }
-                },
-            )
-            .collect(),
-    ))
-}
-
-async fn shared_download(
-    CurrentUser(user): CurrentUser,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> Result<Response, ApiError> {
-    // Nicht freigegeben sieht aus wie nicht vorhanden, damit sich nichts erraten lässt.
-    if !may_read(&state, &user, id).await? {
-        return Err(ApiError::NotFound);
-    }
-    let variant: Option<(Option<i64>,)> = sqlx::query_as(
-        "SELECT variant_id FROM profile_grants WHERE profile_id = ? AND user_id = ?",
-    )
-    .bind(id)
-    .bind(user.id)
-    .fetch_optional(&state.db)
-    .await?;
-    let file = profiles::version_file(&state, id, None, variant.and_then(|(v,)| v))
-        .await?
-        .filter(|f| !f.archived)
-        .ok_or(ApiError::NotFound)?;
-    let text = format!("Version {} nach Anmeldung geladen", file.number);
-    audit::record(&state.db, &user.name, Some((id, &file.profile_name)), &text).await;
-    Ok(file.into_response())
-}
-
-// ---------------------------------------------------------------- Freigaben
-
-#[derive(Debug, Serialize)]
-struct Grant {
-    user_id: i64,
-    name: String,
-    email: Option<String>,
-    /// Einzeln für dieses Profil freigegeben.
-    granted: bool,
-    /// Sieht ohnehin alle Profile.
-    all_profiles: bool,
-    /// Person, deren Werte dieser Leser bekommt, wenn das Profil Platzhalter hat.
-    variant_id: Option<i64>,
-}
-
-async fn read_grants(state: &AppState, id: i64) -> Result<Vec<Grant>, ApiError> {
-    type Row = (i64, String, Option<String>, bool, bool, Option<i64>);
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email,
-                EXISTS (SELECT 1 FROM profile_grants g WHERE g.profile_id = ?1 AND g.user_id = u.id),
-                u.all_profiles,
-                (SELECT g.variant_id FROM profile_grants g WHERE g.profile_id = ?1 AND g.user_id = u.id)
-         FROM users u WHERE u.role = 'reader' ORDER BY u.name COLLATE NOCASE, u.id",
-    )
-    .bind(id)
-    .fetch_all(&state.db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(user_id, name, email, granted, all_profiles, variant_id)| Grant {
-                user_id,
-                name,
-                email,
-                granted,
-                all_profiles,
-                variant_id,
-            },
-        )
-        .collect())
-}
-
-async fn list_grants(
-    _: AdminUser,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> Result<Json<Vec<Grant>>, ApiError> {
-    profile_name(&state, id).await?;
-    Ok(Json(read_grants(&state, id).await?))
-}
-
-#[derive(Debug, Deserialize)]
-struct GrantsInput {
-    user_ids: Vec<i64>,
-    /// Je Leser die Person, deren Werte er bekommt (nur bei Profilen mit Platzhaltern).
-    #[serde(default)]
-    variants: HashMap<i64, i64>,
-}
-
-/// Setzt die einzeln freigegebenen Leser dieses Profils auf genau die genannten.
-async fn set_grants(
-    AdminUser(user): AdminUser,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-    Json(input): Json<GrantsInput>,
-) -> Result<Json<Vec<Grant>>, ApiError> {
-    let name = profile_name(&state, id).await?;
-    let before = read_grants(&state, id).await?;
-    let mut tx = state.db.begin().await?;
-    sqlx::query("DELETE FROM profile_grants WHERE profile_id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    for user_id in &input.user_ids {
-        // Nur Leser, die es gibt; alles andere wird still übergangen.
-        sqlx::query(
-            "INSERT OR IGNORE INTO profile_grants (profile_id, user_id, variant_id)
-             SELECT ?1, id, (SELECT v.id FROM variants v WHERE v.id = ?3 AND v.profile_id = ?1)
-             FROM users WHERE id = ?2 AND role = 'reader'",
-        )
-        .bind(id)
-        .bind(user_id)
-        .bind(input.variants.get(user_id))
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
-    let after = read_grants(&state, id).await?;
-    for (old, new) in before.iter().zip(&after) {
-        if old.granted == new.granted && new.granted && old.variant_id != new.variant_id {
-            let text = format!("Zuordnung der Person für {} geändert", new.name);
-            audit::record(&state.db, &user.name, Some((id, &name)), &text).await;
-        }
-        if old.granted != new.granted {
-            let text = match new.granted {
-                true => format!("Für {} freigegeben", new.name),
-                false => format!("Freigabe für {} entzogen", new.name),
-            };
-            audit::record(&state.db, &user.name, Some((id, &name)), &text).await;
-        }
-    }
-    Ok(Json(after))
-}
-
-#[derive(Debug, Deserialize)]
-struct UserInput {
-    all_profiles: bool,
-}
-
-async fn update_user(
-    AdminUser(admin): AdminUser,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-    Json(input): Json<UserInput>,
-) -> Result<StatusCode, ApiError> {
-    let row: Option<(String,)> =
-        sqlx::query_as("UPDATE users SET all_profiles = ? WHERE id = ? RETURNING name")
-            .bind(input.all_profiles)
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?;
-    let (name,) = row.ok_or(ApiError::NotFound)?;
-    let text = match input.all_profiles {
-        true => format!("{name} darf alle Profile sehen"),
-        false => format!("{name} sieht nur noch einzeln freigegebene Profile"),
-    };
-    audit::record(&state.db, &admin.name, None, &text).await;
-    Ok(StatusCode::NO_CONTENT)
 }

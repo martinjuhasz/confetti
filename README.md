@@ -1,22 +1,24 @@
 # Mopo
 
 Portal für iOS-Konfigurationsprofile: Profile pflegen und per Link oder per MDM auf iPhone und iPad bringen.
-Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 4 (Profile pflegen und veröffentlichen, Auslieferung per Link oder an angemeldete Leser, Protokoll, 22 Profilarten, rohe Payloads, Import, Versionsvergleich, Varianten je Person).
+Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 4 (Profile pflegen und veröffentlichen, Auslieferung per Link, Protokoll, 22 Profilarten, rohe Payloads, Import, Versionsvergleich, Varianten). Mopo ist ein reines Admin-Werkzeug: Rollen und Leser gibt es nicht.
 
 ## Aufbau
 
 - `src/`: Rust-Dienst (axum, SQLite über sqlx). Liefert die JSON-Schnittstelle unter `/api`, die Anmeldung unter `/auth` und die eingebettete Oberfläche.
   - `payloads.rs` und `payloads/more.rs`: die Payload-Arten als Feldlisten. Daraus entstehen Formular, Prüfung und die Schlüssel im Profil.
   - `render.rs`: erzeugt die `.mobileconfig`. `profiles.rs`: Ablage und Schnittstelle. `crypto.rs`: Verschlüsselung.
-  - `delivery.rs`: Download-Links, Anleitungsseite, Abruf durch Leser, Freigaben. `audit.rs`: Protokoll.
+  - `delivery.rs`: Download-Links und Anleitungsseite. `audit.rs`: Protokoll.
 - `migrations/`: Datenbankschema, wird beim Start angewendet.
 - `frontend/`: Oberfläche (Svelte 5, SvelteKit als reine Browser-Anwendung). Der Build landet in `frontend/build` und wird ins Binary eingebettet.
 - `tests/`: Tests über die ganze Router-Kette mit einer Datenbank im Arbeitsspeicher.
 
-## Anmeldung und Rollen
+## Anmeldung
 
-Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gruppe aus `MOPO_OIDC_ADMIN_GROUP`
-(Voreinstellung `mopo-admins`) ist, wird Admin; alle anderen sind Leser. Die Rolle wird bei jeder Anmeldung neu gesetzt.
+Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Hinein kommt nur, wer in der Gruppe aus
+`MOPO_OIDC_ADMIN_GROUP` (Voreinstellung `mopo-admins`) ist; alle anderen werden abgewiesen und bekommen weder Nutzer
+noch Sitzung. Jeder angemeldete Nutzer darf alles. Geprüft wird bei der Anmeldung: Wer die Gruppe verliert, behält
+eine laufende Sitzung bis zu ihrem Ablauf (höchstens sieben Tage).
 
 ## Profile, Versionen und Geheimnisse
 
@@ -38,8 +40,9 @@ Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gru
   bleiben, wenn sie frei sind; dann ersetzt eine Version aus Mopo am Gerät das bisherige Profil.
 - Versionsvergleich: was sich zwischen zwei Versionen oder seit der letzten Version im Entwurf geändert hat.
   Bei Passwörtern steht nur, dass sie sich geändert haben (erkannt an einem Prüfwert mit dem Hauptschlüssel).
-- Varianten je Person: Platzhalter wie `{{benutzer}}` in Textfeldern und Passwörtern, dazu je Person eigene Werte
-  (geheime verschlüsselt). Jeder Link und jede Freigabe gehört dann zu einer Person. Die Werte sind nicht Teil der
+- Varianten: Platzhalter wie `{{benutzer}}` in Textfeldern und Passwörtern, dazu je Variante eigene Werte
+  (geheime verschlüsselt). Eine Variante ist zum Beispiel eine Person oder ein Gerät. Jeder Link gehört dann zu
+  einer Variante. Die Werte sind nicht Teil der
   Version: Sie werden beim Laden eingesetzt und gelten sofort, ohne neue Version.
 - Passwörter und geheime Dateien liegen mit XChaCha20-Poly1305 verschlüsselt in der Datenbank, ebenso die fertige
   Datei jeder Version. Die Schnittstelle gibt sie nie aus; sie stehen nur in der geladenen `.mobileconfig`.
@@ -52,9 +55,7 @@ Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gru
   `/p/<token>` zeigt eine Anleitungsseite ohne Anmeldung, `/p/<token>/profil.mobileconfig` liefert die neueste
   veröffentlichte Version. Adresse und QR-Code gibt es nur beim Anlegen; gespeichert wird der Hash des Tokens.
   Wer den Link hat, bekommt die Passwörter im Klartext.
-- **Leser:** sehen nach der Anmeldung die Profile, die einzeln für sie freigegeben sind (oder alle, wenn unter
-  „Nutzer“ erlaubt), und laden die neueste Version selbst.
-- **Protokoll:** Änderungen, Veröffentlichungen, Freigaben, Links und Abrufe, ohne Passwörter und ohne Link-Token.
+- **Protokoll:** Änderungen, Veröffentlichungen, Links und Abrufe, ohne Passwörter und ohne Link-Token.
 - **Grenzen:** Das Portal erfährt nicht, ob ein Profil installiert oder gelöscht wurde. Profile werden unsigniert
   ausgeliefert; iOS zeigt sie als „Nicht signiert“ an.
 
@@ -69,7 +70,7 @@ Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gru
 | `MOPO_OIDC_CLIENT_SECRET` | Client-Secret, falls der Client vertraulich ist | leer |
 | `MOPO_OIDC_SCOPES` | angefragte Scopes | `openid profile email groups` |
 | `MOPO_OIDC_GROUPS_CLAIM` | Claim mit den Gruppen | `groups` |
-| `MOPO_OIDC_ADMIN_GROUP` | Gruppe der Admins | `mopo-admins` |
+| `MOPO_OIDC_ADMIN_GROUP` | Gruppe, deren Mitglieder sich anmelden dürfen | `mopo-admins` |
 | `MOPO_LISTEN` | Adresse und Port | `0.0.0.0:8080` |
 | `MOPO_DATA_DIR` | Ordner für die Datenbank | `./data` |
 | `MOPO_LOG` | Log-Stufe | `info` |
@@ -87,7 +88,7 @@ cp .env.example .env                              # einmalig; dann MOPO_MASTER_K
 set -a; . ./.env; set +a; cargo run               # Dienst auf http://localhost:8080
 ```
 
-Am Test-Anmeldedienst gilt jeder Name. Für die Admin-Rolle im Feld für Claims `{"groups": ["mopo-admins"]}` angeben.
+Am Test-Anmeldedienst gilt jeder Name. Für den Zugang im Feld für Claims `{"groups": ["mopo-admins"]}` angeben.
 
 Für Arbeit an der Oberfläche mit automatischem Neuladen zusätzlich `pnpm dev` in `frontend/` starten und in
 `.env` `MOPO_PUBLIC_URL=http://localhost:5173` setzen.

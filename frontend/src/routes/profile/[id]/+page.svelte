@@ -4,7 +4,6 @@
 	import { formatTime, profileStatus, send, api, type Diff, type PayloadBody, type Profile } from '#lib';
 	import PayloadForm from '#lib/PayloadForm.svelte';
 	import LinksCard from '#lib/LinksCard.svelte';
-	import GrantsCard from '#lib/GrantsCard.svelte';
 	import VariantsCard from '#lib/VariantsCard.svelte';
 	import type { PageProps } from './$types';
 
@@ -51,7 +50,7 @@
 			adding = '';
 			preview = null;
 			diff = null;
-			person = '';
+			chosen = '';
 		});
 	});
 	const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -108,10 +107,10 @@
 		});
 	const changeWord = { added: 'neu', removed: 'entfernt', changed: 'geändert' } as const;
 
-	// Laden je Person, wenn das Profil Platzhalter hat.
-	let person = $state<number | ''>('');
-	const perPerson = $derived((profile?.variables.length ?? 0) > 0);
-	const downloadQuery = $derived(perPerson && person !== '' ? `?variant=${person}` : '');
+	// Laden je Variante, wenn das Profil Platzhalter hat.
+	let chosen = $state<number | ''>('');
+	const hasVariants = $derived((profile?.variables.length ?? 0) > 0);
+	const downloadQuery = $derived(hasVariants && chosen !== '' ? `?variant=${chosen}` : '');
 
 	// Profil als Ganzes
 	const duplicate = () =>
@@ -235,11 +234,11 @@
 				Die geladene Datei enthält die Passwörter im Klartext. Auf dem iPhone in Safari öffnen, dann in den
 				Einstellungen installieren.
 			</p>
-			{#if perPerson}
-				<label class="row person">
-					<span>Laden für</span>
-					<select bind:value={person}>
-						<option value="">Person wählen</option>
+			{#if hasVariants}
+				<label class="row choose">
+					<span>Laden als</span>
+					<select bind:value={chosen}>
+						<option value="">Variante wählen</option>
 						{#each profile.variants as variant (variant.id)}
 							<option value={variant.id} disabled={!variant.complete}>{variant.name}{variant.complete ? '' : ' (Werte fehlen)'}</option>
 						{/each}
@@ -259,8 +258,8 @@
 								<td>{version.published_by ?? '–'}</td>
 								<td>{version.note || '–'}</td>
 								<td class="row">
-									{#if perPerson && person === ''}
-										<button disabled title="Erst oben eine Person wählen">Laden</button>
+									{#if hasVariants && chosen === ''}
+										<button disabled title="Erst oben eine Variante wählen">Laden</button>
 									{:else}
 										<a class="btn" href={`/api${base}/versions/${version.number}/download${downloadQuery}`} download>Laden</a>
 									{/if}
@@ -316,8 +315,7 @@
 		</section>
 	{/if}
 
-	<LinksCard profileId={profile.id} published={profile.latest_version !== null} {perPerson} variants={profile.variants} />
-	<GrantsCard profileId={profile.id} {perPerson} variants={profile.variants} />
+	<LinksCard profileId={profile.id} published={profile.latest_version !== null} {hasVariants} variants={profile.variants} />
 
 	<section class="card">
 		<h2>Allgemein</h2>
@@ -391,11 +389,11 @@
 		flex: 1;
 		min-width: 12rem;
 	}
-	.person {
+	.choose {
 		align-items: center;
 		margin-bottom: 0.75rem;
 	}
-	.person select {
+	.choose select {
 		width: auto;
 	}
 	.diff td {

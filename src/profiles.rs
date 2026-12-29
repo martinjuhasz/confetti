@@ -1,6 +1,4 @@
 //! Profile, ihre Entwürfe und veröffentlichten Versionen: Ablage und Schnittstelle.
-//!
-//! In Phase 1 ist alles hier Admins vorbehalten; Freigaben für Leser folgen mit der Auslieferung.
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,7 +21,7 @@ use crate::{
     error::ApiError,
     payloads::{self, FieldError, Kind},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot, Stamp},
-    session::AdminUser,
+    session::CurrentUser,
     variants::{self, Variable, VariantOut},
 };
 
@@ -99,7 +97,7 @@ pub struct ProfileDetail {
     pub summary: ProfileSummary,
     pub payloads: Vec<PayloadOut>,
     pub versions: Vec<VersionOut>,
-    /// Platzhalter des Profils; mit ihnen gibt es das Profil je Person.
+    /// Platzhalter des Profils; mit ihnen gibt es das Profil in Varianten.
     pub variables: Vec<Variable>,
     pub variants: Vec<VariantOut>,
 }
@@ -343,12 +341,12 @@ pub(crate) async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDet
 
 // ---------------------------------------------------------------- Profile
 
-async fn kinds(_: AdminUser) -> Json<&'static [Kind]> {
+async fn kinds(_: CurrentUser) -> Json<&'static [Kind]> {
     Json(payloads::kinds())
 }
 
 async fn list(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ProfileSummary>>, ApiError> {
     let rows: Vec<SummaryRow> = sqlx::query_as(&format!(
@@ -459,7 +457,7 @@ pub(crate) async fn insert_profile(
 }
 
 async fn create(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Json(input): Json<ProfileInput>,
 ) -> Result<(StatusCode, Json<ProfileDetail>), ApiError> {
@@ -478,7 +476,7 @@ async fn create(
 }
 
 async fn detail(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<ProfileDetail>, ApiError> {
@@ -486,7 +484,7 @@ async fn detail(
 }
 
 async fn update(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<ProfileInput>,
@@ -525,7 +523,7 @@ struct ArchiveInput {
 }
 
 async fn archive(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<ArchiveInput>,
@@ -557,7 +555,7 @@ async fn archive(
 /// Löschen geht nur, solange nichts veröffentlicht wurde. Danach kann ein Gerät das Profil tragen;
 /// dann wird archiviert statt gelöscht.
 async fn delete(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
@@ -594,7 +592,7 @@ async fn delete(
 /// Kopiert den Entwurf in ein neues Profil mit eigenem Bezeichner und eigenen UUIDs,
 /// sodass beide nebeneinander auf einem Gerät liegen können.
 async fn duplicate(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<(StatusCode, Json<ProfileDetail>), ApiError> {
@@ -614,7 +612,7 @@ async fn duplicate(
         consent_text: draft.consent_text.clone(),
     };
     let (new_id, _) = insert_profile(&mut tx, &state, &input).await?;
-    // Platzhalter gehören zum Aufbau des Profils und ziehen mit; die Personen und ihre Werte nicht.
+    // Platzhalter gehören zum Aufbau des Profils und ziehen mit; die Varianten und ihre Werte nicht.
     sqlx::query("UPDATE profiles SET variables = (SELECT variables FROM profiles WHERE id = ?) WHERE id = ?")
         .bind(id)
         .bind(new_id)
@@ -702,7 +700,7 @@ struct PayloadInput {
 }
 
 async fn add_payload(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<PayloadInput>,
@@ -755,7 +753,7 @@ async fn add_payload(
 }
 
 async fn update_payload(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, payload_id)): Path<(i64, i64)>,
     Json(input): Json<PayloadInput>,
@@ -813,7 +811,7 @@ async fn update_payload(
 }
 
 async fn delete_payload(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, payload_id)): Path<(i64, i64)>,
 ) -> Result<Json<ProfileDetail>, ApiError> {
@@ -899,7 +897,7 @@ pub(crate) fn mark_secrets(draft: &mut Snapshot, secrets: &SecretMap, key: &Mast
 
 /// Der Entwurf als Profil, mit geschwärzten Passwörtern.
 async fn preview_draft(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
@@ -916,7 +914,7 @@ struct PublishInput {
 
 /// Macht aus dem Entwurf die nächste, unveränderliche Version.
 async fn publish(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<PublishInput>,
@@ -975,7 +973,7 @@ async fn publish(
     let known = variants::variables(&mut tx, id).await?;
     if let Some(unknown) = unknown_placeholder(&draft, &secrets, &known) {
         return Err(ApiError::Conflict(format!(
-            "Der Platzhalter {{{{{unknown}}}}} ist nicht festgelegt. Bitte unter „Personen“ anlegen oder aus dem Inhalt entfernen."
+            "Der Platzhalter {{{{{unknown}}}}} ist nicht festgelegt. Bitte unter „Varianten“ festlegen oder aus dem Inhalt entfernen."
         )));
     }
     let mut draft = draft;
@@ -1012,7 +1010,7 @@ async fn publish(
 }
 
 async fn preview_version(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Path((id, number)): Path<(i64, i64)>,
 ) -> Result<Json<Value>, ApiError> {
@@ -1060,8 +1058,9 @@ fn file_name(name: &str, number: i64) -> String {
     format!("{slug}-v{number}.mobileconfig")
 }
 
-/// Meldung, wenn ein Profil mit Platzhaltern ohne Person geladen werden soll.
-pub const NEEDS_PERSON: &str = "Dieses Profil gibt es nur je Person. Bitte eine Person wählen.";
+/// Meldung, wenn ein Profil mit Platzhaltern ohne Variante geladen werden soll.
+pub const NEEDS_VARIANT: &str =
+    "Dieses Profil gibt es nur als Variante. Bitte eine Variante wählen.";
 
 type VersionRow = (Vec<u8>, String, String, i64, i64, Option<i64>);
 
@@ -1071,13 +1070,13 @@ pub struct VersionFile {
     pub number: i64,
     pub published_at: i64,
     pub archived: bool,
-    /// Die Person, deren Werte eingesetzt sind.
-    pub person: Option<String>,
+    /// Name der Variante, deren Werte eingesetzt sind.
+    pub variant_name: Option<String>,
     pub bytes: Vec<u8>,
 }
 
 /// Lädt eine Version eines Profils; ohne `number` die neueste. `None`, wenn es sie nicht gibt.
-/// Hat das Profil Platzhalter, werden die Werte der Person `variant` eingesetzt; ohne Person oder mit
+/// Hat das Profil Platzhalter, werden die Werte der Variante `variant` eingesetzt; ohne Variante oder mit
 /// unvollständigen Werten gibt es einen Konflikt.
 pub async fn version_file(
     state: &AppState,
@@ -1106,15 +1105,15 @@ pub async fn version_file(
         let mut conn = state.db.acquire().await?;
         !variants::variables(&mut conn, profile_id).await?.is_empty()
     };
-    let mut person = None;
+    let mut variant_name = None;
     if has_variables {
-        let variant = variant.ok_or_else(|| ApiError::Conflict(NEEDS_PERSON.into()))?;
+        let variant = variant.ok_or_else(|| ApiError::Conflict(NEEDS_VARIANT.into()))?;
         let (name, values) = variants::values(state, profile_id, variant).await?;
         bytes = render::substitute(&bytes, &values)?;
-        person = Some(name);
+        variant_name = Some(name);
     }
     Ok(Some(VersionFile {
-        person,
+        variant_name,
         profile_name,
         number,
         published_at,
@@ -1137,8 +1136,9 @@ impl VersionFile {
                     format!(
                         "attachment; filename=\"{}\"",
                         file_name(
-                            &match &self.person {
-                                Some(person) => format!("{} {person}", self.profile_name),
+                            &match &self.variant_name {
+                                Some(variant_name) =>
+                                    format!("{} {variant_name}", self.profile_name),
                                 None => self.profile_name.clone(),
                             },
                             self.number
@@ -1155,12 +1155,12 @@ impl VersionFile {
 
 #[derive(Debug, Deserialize)]
 struct DownloadQuery {
-    /// Person, deren Werte eingesetzt werden.
+    /// Variante, deren Werte eingesetzt werden.
     variant: Option<i64>,
 }
 
 async fn download_version(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, number)): Path<(i64, i64)>,
     Query(query): Query<DownloadQuery>,
@@ -1168,8 +1168,8 @@ async fn download_version(
     let file = version_file(&state, id, Some(number), query.variant)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let text = match &file.person {
-        Some(person) => format!("Version {number} für {person} als Datei geladen"),
+    let text = match &file.variant_name {
+        Some(variant_name) => format!("Version {number} als Variante „{variant_name}“ geladen"),
         None => format!("Version {number} als Datei geladen"),
     };
     audit::record(&state.db, &user.name, Some((id, &file.profile_name)), &text).await;

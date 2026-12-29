@@ -46,14 +46,14 @@
 		if (
 			removed.length &&
 			profile.variants.length &&
-			!confirm(`Mit ${removed.map((v) => `{{${v.key}}}`).join(', ')} verschwinden auch die Werte aller Personen dafür. Fortfahren?`)
+			!confirm(`Mit ${removed.map((v) => `{{${v.key}}}`).join(', ')} verschwinden auch die Werte aller Varianten dafür. Fortfahren?`)
 		)
 			return;
 		if (await run(() => send('PUT', `${base}/variables`, { variables: draft }))) editingVariables = false;
 	}
 
-	// Personen
-	/** `0`: neue Person; sonst die ID der bearbeiteten; `null`: kein Formular offen. */
+	// Varianten
+	/** `0`: neue Variante; sonst die ID der bearbeiteten; `null`: kein Formular offen. */
 	let editing = $state<number | null>(null);
 	let name = $state('');
 	let values = $state<Record<string, string>>({});
@@ -67,7 +67,7 @@
 		errors = {};
 	}
 	const current = $derived(profile.variants.find((v) => v.id === editing));
-	async function savePerson(event: SubmitEvent) {
+	async function saveVariant(event: SubmitEvent) {
 		event.preventDefault();
 		// Leer gelassene geheime Werte bleiben, wie sie sind.
 		const changed = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value !== ''));
@@ -78,15 +78,16 @@
 		if (done) editing = null;
 	}
 	const remove = (variant: Variant) =>
-		confirm(`„${variant.name}“ entfernen? Die Links dieser Person funktionieren danach nicht mehr.`) &&
+		confirm(`„${variant.name}“ entfernen? Die Links dieser Variante funktionieren danach nicht mehr.`) &&
 		run(() => send('DELETE', `${base}/variants/${variant.id}`));
 </script>
 
 <section class="card">
-	<h2>Personen</h2>
+	<h2>Varianten</h2>
 	<p class="muted">
-		Ein Profil für mehrere Personen: Lege Platzhalter fest, schreibe sie als <code>{'{{name}}'}</code> in die
-		Felder der Inhalte und gib jeder Person ihre Werte. Jeder Link und jede Freigabe gehört dann zu einer Person.
+		Ein Profil in mehreren Ausprägungen, zum Beispiel je Person oder Gerät: Lege Platzhalter fest, schreibe sie
+		als <code>{'{{name}}'}</code> in die Felder der Inhalte und gib jeder Variante ihre Werte. Jeder Link gehört dann
+		zu einer Variante.
 	</p>
 
 	{#if failure}<p class="error" role="alert">{failure}</p>{/if}
@@ -137,7 +138,7 @@
 		<div class="row between">
 			<p class="placeholders">
 				{#if profile.variables.length === 0}
-					<span class="muted">Keine Platzhalter: Alle bekommen dasselbe Profil.</span>
+					<span class="muted">Keine Platzhalter: Es gibt das Profil nur in einer Form.</span>
 				{:else}
 					{#each profile.variables as variable (variable.key)}
 						<span class="tag"><code>{`{{${variable.key}}}`}</code> {variable.label}{variable.secret ? ', geheim' : ''}</span>{' '}
@@ -153,7 +154,7 @@
 			<div class="table-wrap">
 				<table>
 					<thead>
-						<tr><th>Person</th>{#each profile.variables as variable (variable.key)}<th>{variable.label}</th>{/each}<th></th></tr>
+						<tr><th>Variante</th>{#each profile.variables as variable (variable.key)}<th>{variable.label}</th>{/each}<th></th></tr>
 					</thead>
 					<tbody>
 						{#each profile.variants as variant (variant.id)}
@@ -177,8 +178,8 @@
 		{/if}
 
 		{#if editing !== null}
-			<form class="person" onsubmit={savePerson}>
-				<h3>{current ? `${current.name} bearbeiten` : 'Neue Person'}</h3>
+			<form class="variant" onsubmit={saveVariant}>
+				<h3>{current ? `${current.name} bearbeiten` : 'Neue Variante'}</h3>
 				<label class="field">
 					<span class="label">Name&nbsp;*</span>
 					<input type="text" bind:value={name} maxlength="60" required aria-invalid={errors.name ? 'true' : undefined} />
@@ -207,7 +208,7 @@
 				</div>
 			</form>
 		{:else}
-			<button onclick={() => edit()}>Person hinzufügen</button>
+			<button onclick={() => edit()}>Variante hinzufügen</button>
 		{/if}
 		<p class="help">
 			Werte gelten sofort, auch für schon veröffentlichte Versionen und laufende Links; eine neue Version braucht
@@ -228,7 +229,7 @@
 		margin: 0;
 		line-height: 2;
 	}
-	.person {
+	.variant {
 		max-width: 34rem;
 		margin-top: 1rem;
 	}

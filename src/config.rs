@@ -27,7 +27,7 @@ pub struct OidcConfig {
     pub scopes: Vec<String>,
     /// Name des Claims mit den Gruppen des Nutzers.
     pub groups_claim: String,
-    /// Wer in dieser Gruppe ist, wird Admin; alle anderen sind Leser.
+    /// Nur wer in dieser Gruppe ist, darf sich anmelden.
     pub admin_group: String,
 }
 

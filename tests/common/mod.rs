@@ -11,8 +11,7 @@ use mopo::{
     AppState, app,
     config::{Config, OidcConfig, parse_public_url},
     crypto::MasterKey,
-    db, session,
-    users::{self, Role},
+    db, session, users,
 };
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -44,12 +43,12 @@ pub async fn setup() -> Portal {
     };
     let pool = db::open_in_memory().await.unwrap();
     let app = app(AppState::new(config, pool.clone()).unwrap());
-    let admin = login_as(&pool, "admin", Role::Admin).await;
+    let admin = login_as(&pool, "admin").await;
     Portal { app, pool, admin }
 }
 
-pub async fn login_as(pool: &SqlitePool, subject: &str, role: Role) -> String {
-    let user = users::upsert_on_login(pool, subject, subject, None, role)
+pub async fn login_as(pool: &SqlitePool, subject: &str) -> String {
+    let user = users::upsert_on_login(pool, subject, subject, None)
         .await
         .unwrap();
     let token = session::create(pool, user.id).await.unwrap();

@@ -41,7 +41,7 @@ Die Auswahl an Payloads ist auf beiden Wegen praktisch gleich, weil per Link auf
 ## 3. Architektur
 
 ```
-Browser (Admin, Leser)          iPhone / iPad
+Browser (Admin)                 iPhone / iPad
         |                        |          |
         | OIDC-Sitzung           | Link/QR  | MDM-Protokoll
         v                        v          v
@@ -82,14 +82,14 @@ Die Versionen aus der Recherche werden beim Projektstart einmal gegen die aktuel
 - **Version:** unveränderlicher Stand eines Profils. Bearbeitet wird ein Entwurf; „Veröffentlichen" erzeugt die nächste Version.
   Erst eine veröffentlichte Version wird ausgeliefert, auf beiden Wegen.
 - **Auslieferung:** verbindet ein Profil mit einem Ziel.
-  - Weg A: ein Download-Link (Token, Ablaufdatum, widerrufbar) oder der Abruf durch einen angemeldeten Leser.
+  - Weg A: ein Download-Link (Token, Ablaufdatum, widerrufbar).
   - Weg B: eine Zuweisung an ein aufgenommenes Gerät.
 - **Gerät:** nur für Weg B; Name, Modell, iOS-Version, Zeitpunkt des letzten Kontakts.
 - **Zustand je Auslieferung:** Weg A kennt „zuletzt heruntergeladen: Version, Zeitpunkt"; Weg B kennt „ausstehend, installiert, fehlgeschlagen" je Version.
 - **Nutzer und Rechte:** siehe 6.
 - **Protokoll:** wer hat wann was geändert, veröffentlicht, heruntergeladen oder zugewiesen. Ohne Passwörter.
 
-Vorlagen mit Platzhaltern je Person sind bewusst nicht in der ersten Fassung. Ein Profil mit Konten gilt für eine Person; „Profil duplizieren" deckt den Bedarf zunächst ab.
+Seit Phase 4 gibt es Varianten: ein Profil mit Platzhaltern, je Variante (Person, Gerät, Postfach) eigene Werte.
 
 ## 5. Funktionsumfang
 
@@ -106,7 +106,6 @@ Vorlagen mit Platzhaltern je Person sind bewusst nicht in der ersten Fassung. Ei
 ### 5.2 Weg A: manuelle Auslieferung
 
 - **Download-Link je Profil** mit Ablaufdatum, wahlweise einmalig nutzbar, jederzeit widerrufbar; dazu ein QR-Code.
-- **Abruf durch angemeldete Leser:** Wer ein Profil sehen darf, kann es in Safari auf dem Gerät selbst laden.
 - **Anleitungsseite** hinter dem Link: die Schritte am Gerät, der Hinweis auf Safari und auf die Wartezeit bei aktiviertem Schutz für gestohlene Geräte.
 - **Aktualisieren:** derselbe Link liefert immer die neueste veröffentlichte Version; erneutes Installieren ersetzt das alte Profil.
 - **Versionsstand sichtbar am Gerät:** Die Beschreibung des Profils nennt Version und Datum, sodass man in den Einstellungen sieht, was installiert ist.
@@ -135,9 +134,11 @@ Die Übersicht eines Profils zeigt beide Arten von Auslieferung nebeneinander mi
 ## 6. Anmeldung und Rechte
 
 - **Anmeldung nur über OIDC**, keine lokalen Konten.
-- **Admin:** alles anlegen, ändern, veröffentlichen, ausliefern. Zuordnung über eine Gruppe im OIDC-Anbieter.
-- **Leser:** sieht entweder alle Profile oder nur einzeln freigegebene. Darf freigegebene Profile herunterladen, aber nichts ändern.
-  Passwörter sieht ein Leser im Portal nicht, im heruntergeladenen Profil stehen sie zwangsläufig.
+- **Nur Admins:** Anmelden darf sich, wer in der Admin-Gruppe des OIDC-Anbieters ist; alle anderen werden abgewiesen.
+  Rollen gibt es nicht, jeder angemeldete Nutzer darf alles.
+- **Keine Leser (Entscheidung vom 2026-12-30):** Die frühere Rolle „Leser“ mit Freigaben je Profil ist entfernt.
+  Aufs Gerät kommt ein Profil nur per Link. Der Preis: Nach einer Änderung braucht jedes Gerät einen neuen Link,
+  bis Weg B das aus der Ferne erledigt.
 - **Geräte ohne Anmeldung:** nur über Token-Links (Weg A) und die MDM-Endpunkte (Weg B).
 
 ## 7. Sicherheit
@@ -166,8 +167,8 @@ Die Schätzungen sind meine Einschätzung für konzentrierte Arbeit, keine Messw
 | 1 | Profile: Modell, Versionen, verschlüsselte Geheimnisse, Formulare für Mail, CalDAV, CardDAV, Kalender-Abo, WLAN, Zertifikate, Web-Clip; Erzeugen und Prüfen | Profile pflegen, Datei herunterladen | 1,5 bis 2 Wochen |
 | 2 | Weg A: Links, QR-Code, Anleitungsseite, Leser-Freigaben, Signieren, Protokoll | **Erste nutzbare Fassung**, auf winston ausgerollt | 1 Woche |
 | 3 | Breite: weitere Profilarten, die ohne MDM und ohne Betreuung gelten (Exchange, LDAP, Google, 802.1X-WLAN, VPN, DNS, APN, Code, Einschränkungen, Schriften, AirPrint); Entfernen zum Datum, Hinweistext bei der Installation | alles, was sich von Hand installieren lässt | 1 bis 1,5 Wochen |
-| 4 | Komfort: Varianten je Person (ein Profil mit Platzhaltern, je Person eigene Werte und eigener Link), Import vorhandener Profile, rohe Payloads, Versionsvergleich | weniger Handarbeit im Alltag | 1,5 bis 2 Wochen |
-| 5 | Signieren (über `openssl` im Image, Zertifikat hinterlegt), Hinweis an Leser bei neuer Version, Übersicht ablaufender Links und Zertifikate | keine Warnung „Nicht signiert“ | 1 Woche |
+| 4 | Komfort: Varianten (ein Profil mit Platzhaltern, je Variante eigene Werte und eigener Link), Import vorhandener Profile, rohe Payloads, Versionsvergleich | weniger Handarbeit im Alltag | 1,5 bis 2 Wochen |
+| 5 | Signieren (über `openssl` im Image, Zertifikat hinterlegt), Übersicht je Profil, welcher Link welche Version geladen hat, mit „veraltet“ und „Link erneuern“, Übersicht ablaufender Links und Zertifikate | keine Warnung „Nicht signiert“ | 1 Woche |
 | 6 | Härtung: Sicherung und Wiederherstellung, Webhook und Renovate einschalten | Dauerbetrieb | 0,5 Wochen |
 | 7 | Weg B: Beistellcontainer, Push-Zertifikat, Aufnahme mit minimalen Rechten, Geräteliste, Zuweisung, Zustände | Änderungen aus der Ferne | 1,5 bis 2 Wochen |
 
@@ -175,6 +176,7 @@ Stand 2026-12-29: Phasen 0 bis 2 sind fertig und laufen auf winston unter `mopo.
 Aktualisierung ohne Dublette sind am iPhone mit einem Web-Clip geprüft.
 Phase 3 ist als v0.2.0 veröffentlicht, Phase 4 als v0.3.0. Phase 4 ist lokal geprüft (Tests und Probelauf im Browser),
 aber noch nicht am iPhone ausprobiert.
+Seit 2026-12-30 heißen „Personen“ Varianten, und Leser samt Rollen sind entfernt (siehe 6).
 
 Die Reihenfolge wurde am 2026-12-29 geändert: Weg B (MDM) steht am Ende, weil er ein Push-Zertifikat braucht und
 Weg A schon trägt. Die Phasen 3 bis 6 kommen ohne Zertifikat aus.

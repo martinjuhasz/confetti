@@ -294,7 +294,7 @@ pub fn german_date(unix_seconds: i64) -> String {
     format!("{day:02}.{month:02}.{year}")
 }
 
-/// Setzt in ein fertiges Profil die Werte einer Person ein: überall, wo `{{name}}` steht.
+/// Setzt in ein fertiges Profil die Werte einer Variante ein: überall, wo `{{name}}` steht.
 pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Vec<u8>> {
     fn walk(value: &mut Plist, values: &HashMap<String, String>) {
         match value {

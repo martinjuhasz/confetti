@@ -13,7 +13,7 @@ export const load: PageLoad = async ({ fetch, params }) => {
 			return {
 				profile: null,
 				kinds: [] as KindSpec[],
-				problem: e.status === 404 || e.status === 400 ? 'Dieses Profil gibt es nicht.' : 'Diese Seite ist Admins vorbehalten.'
+				problem: e.status === 404 || e.status === 400 ? 'Dieses Profil gibt es nicht.' : 'Bitte melde dich an.'
 			};
 		}
 		throw e;

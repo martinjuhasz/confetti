@@ -18,7 +18,7 @@ use crate::{
     payloads::{self, Field, Input, Kind},
     profiles,
     render::{PayloadData, Snapshot, german_date},
-    session::AdminUser,
+    session::CurrentUser,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -252,7 +252,7 @@ struct CompareQuery {
 }
 
 async fn compare(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<CompareQuery>,

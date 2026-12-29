@@ -12,7 +12,7 @@ use crate::{
     AppState,
     db::now,
     error::ApiError,
-    users::{self, Role, User},
+    users::{self, User},
 };
 
 pub const SESSION_SECONDS: i64 = 7 * 24 * 3600;
@@ -127,21 +127,6 @@ impl FromRequestParts<AppState> for CurrentUser {
         let user = users::by_session(&state.db, &hash_token(&token))
             .await?
             .ok_or(ApiError::Unauthorized)?;
-        Ok(Self(user))
-    }
-}
-
-/// Wie [`CurrentUser`], aber nur für Admins; Leser bekommen 403.
-pub struct AdminUser(pub User);
-
-impl FromRequestParts<AppState> for AdminUser {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
-        if user.role != Role::Admin {
-            return Err(ApiError::Forbidden);
-        }
         Ok(Self(user))
     }
 }

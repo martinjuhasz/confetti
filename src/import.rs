@@ -20,7 +20,7 @@ use crate::{
     payloads::{self, Encode, Field, FieldError, Input, Kind},
     profiles::{self, ProfileInput},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot},
-    session::AdminUser,
+    session::CurrentUser,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -410,7 +410,7 @@ fn valid_uuid(text: &str) -> bool {
 }
 
 async fn import(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Json(input): Json<ImportInput>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {

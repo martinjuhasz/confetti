@@ -9,7 +9,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::{AppState, db::now, error::ApiError, session::AdminUser};
+use crate::{AppState, db::now, error::ApiError, session::CurrentUser};
 
 /// Schreibt einen Eintrag. `profile` ist ID und Name des betroffenen Profils; der Name bleibt lesbar,
 /// auch wenn das Profil später gelöscht wird.
@@ -48,7 +48,7 @@ pub struct Filter {
 }
 
 pub async fn list(
-    _: AdminUser,
+    _: CurrentUser,
     State(state): State<AppState>,
     Query(filter): Query<Filter>,
 ) -> Result<Json<Vec<Entry>>, ApiError> {

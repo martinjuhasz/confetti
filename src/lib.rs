@@ -32,7 +32,7 @@ use sqlx::SqlitePool;
 use crate::{
     config::Config,
     error::ApiError,
-    session::{AdminUser, Cookies, CurrentUser},
+    session::{Cookies, CurrentUser},
     users::User,
 };
 
@@ -60,7 +60,6 @@ impl AppState {
 pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .route("/me", get(me))
-        .route("/users", get(list_users))
         .merge(profiles::routes())
         .merge(delivery::api_routes())
         .merge(variants::routes())
@@ -88,13 +87,6 @@ async fn healthz(State(state): State<AppState>) -> Result<&'static str, ApiError
 
 async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
     Json(user)
-}
-
-async fn list_users(
-    _: AdminUser,
-    State(state): State<AppState>,
-) -> Result<Json<Vec<User>>, ApiError> {
-    Ok(Json(users::list(&state.db).await?))
 }
 
 /// Ändernde Anfragen nur von der eigenen Seite (Schutz vor CSRF, zusätzlich zu `SameSite=Lax`).

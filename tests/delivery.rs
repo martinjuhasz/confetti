@@ -1,11 +1,10 @@
-//! Weg A: Download-Links, Anleitungsseite, Abruf durch Leser, Freigaben und Protokoll.
+//! Weg A: Download-Links, Anleitungsseite und Protokoll.
 
 mod common;
 
 use axum::http::{Method, StatusCode};
 use common::*;
-use mopo::users::Role;
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Ein veröffentlichtes Profil mit einem Mail-Konto samt Passwort.
 async fn published(portal: &Portal, name: &str) -> i64 {
@@ -207,140 +206,6 @@ async fn einmaliger_link_gilt_fuer_genau_einen_abruf() {
     assert_eq!(
         (&listed[0]["status"], &listed[0]["use_count"]),
         (&json!("used"), &json!(1))
-    );
-}
-
-#[tokio::test]
-async fn leser_sehen_nur_freigegebenes() {
-    let portal = setup().await;
-    let a = published(&portal, "Profil A").await;
-    let b = published(&portal, "Profil B").await;
-    let draft = portal.new_profile("Nur Entwurf").await;
-    let reader = login_as(&portal.pool, "leser", Role::Reader).await;
-    let (reader_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE subject = 'leser'")
-        .fetch_one(&portal.pool)
-        .await
-        .unwrap();
-
-    let as_reader = async |path: &str| {
-        let (status, bytes) = portal.raw(Method::GET, path, Some(&reader), None).await;
-        (status, String::from_utf8_lossy(&bytes).into_owned())
-    };
-    let names = async || {
-        let (_, body) = as_reader("/api/shared").await;
-        let list: Value = serde_json::from_str(&body).unwrap();
-        list.as_array()
-            .unwrap()
-            .iter()
-            .map(|p| p["name"].as_str().unwrap().to_owned())
-            .collect::<Vec<_>>()
-    };
-
-    // Ohne Freigabe: nichts zu sehen, und ein geratener Abruf sieht aus wie „gibt es nicht“.
-    assert!(names().await.is_empty());
-    assert_eq!(
-        as_reader(&format!("/api/shared/{a}/download")).await.0,
-        StatusCode::NOT_FOUND
-    );
-
-    // Verwaltung bleibt Admins vorbehalten.
-    for (method, path) in [
-        (Method::GET, format!("/api/profiles/{a}/links")),
-        (Method::POST, format!("/api/profiles/{a}/links")),
-        (Method::GET, format!("/api/profiles/{a}/grants")),
-        (Method::PUT, format!("/api/profiles/{a}/grants")),
-        (Method::PUT, format!("/api/users/{reader_id}")),
-        (Method::GET, "/api/audit".to_owned()),
-    ] {
-        let body =
-            json!({ "user_ids": [reader_id], "all_profiles": true, "label": "x", "hours": 24 });
-        let (status, _) = portal
-            .raw(method.clone(), &path, Some(&reader), Some(body))
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
-    }
-
-    // Einzeln freigeben.
-    let grants = portal
-        .ok(
-            Method::PUT,
-            &format!("/api/profiles/{a}/grants"),
-            Some(json!({ "user_ids": [reader_id, 999] })),
-        )
-        .await;
-    assert_eq!(
-        grants,
-        json!([{ "user_id": reader_id, "name": "leser", "email": null, "granted": true, "all_profiles": false, "variant_id": null }])
-    );
-    assert_eq!(names().await, ["Profil A"]);
-    let (status, file) = as_reader(&format!("/api/shared/{a}/download")).await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(file.contains(PASSWORD));
-    assert_eq!(
-        as_reader(&format!("/api/shared/{b}/download")).await.0,
-        StatusCode::NOT_FOUND
-    );
-    // Die Verwaltungsansicht und alte Versionen bleiben auch mit Freigabe gesperrt.
-    assert_eq!(
-        as_reader(&format!("/api/profiles/{a}")).await.0,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        as_reader(&format!("/api/profiles/{a}/versions/1/download"))
-            .await
-            .0,
-        StatusCode::FORBIDDEN
-    );
-
-    // „Alle Profile“: alles Veröffentlichte, aber keine Entwürfe und nichts Archiviertes.
-    assert_eq!(
-        portal
-            .call(
-                Method::PUT,
-                &format!("/api/users/{reader_id}"),
-                Some(json!({ "all_profiles": true }))
-            )
-            .await
-            .0,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(names().await, ["Profil A", "Profil B"]);
-    assert_eq!(
-        as_reader(&format!("/api/shared/{draft}/download")).await.0,
-        StatusCode::NOT_FOUND
-    );
-    portal
-        .ok(
-            Method::POST,
-            &format!("/api/profiles/{b}/archive"),
-            Some(json!({ "archived": true })),
-        )
-        .await;
-    assert_eq!(names().await, ["Profil A"]);
-    assert_eq!(
-        as_reader(&format!("/api/shared/{b}/download")).await.0,
-        StatusCode::NOT_FOUND
-    );
-
-    // Entziehen wirkt sofort.
-    portal
-        .ok(
-            Method::PUT,
-            &format!("/api/users/{reader_id}"),
-            Some(json!({ "all_profiles": false })),
-        )
-        .await;
-    portal
-        .ok(
-            Method::PUT,
-            &format!("/api/profiles/{a}/grants"),
-            Some(json!({ "user_ids": [] })),
-        )
-        .await;
-    assert!(names().await.is_empty());
-    assert_eq!(
-        as_reader(&format!("/api/shared/{a}/download")).await.0,
-        StatusCode::NOT_FOUND
     );
 }
 

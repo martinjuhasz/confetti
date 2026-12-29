@@ -2,11 +2,9 @@
 	import { goto } from '$app/navigation';
 	import { invalidateAll } from '$app/navigation';
 	import { formatTime, profileStatus, readFile, send, type ImportResult, type Profile } from '#lib';
-	import InstallSteps from '#lib/InstallSteps.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const isAdmin = $derived(data.user?.role === 'admin');
 
 	let showArchived = $state(false);
 	const archivedCount = $derived(data.profiles.filter((p) => p.archived).length);
@@ -53,34 +51,6 @@
 
 <h1>Profile</h1>
 
-{#if !isAdmin}
-	{#if data.shared.length === 0}
-		<p class="card">
-			Für dich ist noch kein Profil freigegeben. Sobald ein Admin eines freigibt, kannst du es hier auf dein
-			Gerät laden.
-		</p>
-	{:else}
-		<p class="muted">Diese Profile sind für dich freigegeben. Die Datei enthält die Passwörter der Konten.</p>
-		{#each data.shared as profile (profile.id)}
-			<section class="card shared">
-				<div>
-					<h2>{profile.name}</h2>
-					{#if profile.description}<p>{profile.description}</p>{/if}
-					<p class="muted">Version {profile.version} vom {formatTime(profile.published_at)}</p>
-				</div>
-				{#if profile.loadable}
-					<a class="btn load" href={`/api/shared/${profile.id}/download`} download>Laden</a>
-				{:else}
-					<p class="muted wait">Wird noch für dich eingerichtet. Bitte einen Admin, dir deine Zugangsdaten zuzuordnen.</p>
-				{/if}
-			</section>
-		{/each}
-		<section class="card">
-			<h2>So kommt das Profil aufs Gerät</h2>
-			<InstallSteps />
-		</section>
-	{/if}
-{:else}
 	<p class="muted">
 		Ein Profil bündelt Konten und Einstellungen für ein Gerät. Bearbeitet wird der Entwurf; erst eine
 		veröffentlichte Version lässt sich laden.
@@ -165,30 +135,8 @@
 			</label>
 		{/if}
 	</section>
-{/if}
 
 <style>
-	.shared {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 1rem;
-		align-items: center;
-		justify-content: space-between;
-	}
-	.shared h2,
-	.shared p {
-		margin: 0 0 0.25rem;
-	}
-	.load {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--accent-text);
-		font-weight: 600;
-		padding: 0.6rem 1.6rem;
-	}
-	.wait {
-		max-width: 16rem;
-	}
 	.import {
 		align-items: center;
 	}

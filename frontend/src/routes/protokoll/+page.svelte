@@ -8,10 +8,10 @@
 <h1>Protokoll</h1>
 
 {#if data.denied}
-	<p class="card" role="alert">Diese Seite ist Admins vorbehalten.</p>
+	<p class="card" role="alert">Bitte melde dich an.</p>
 {:else}
 	<p class="muted">
-		Wer wann was geändert, veröffentlicht, freigegeben oder geladen hat; die neuesten 300 Einträge. Passwörter
+		Wer wann was geändert, veröffentlicht oder geladen hat; die neuesten 300 Einträge. Passwörter
 		und die Adressen von Links stehen hier nie.
 		{#if data.filtered}<a href="/protokoll">Alle Profile anzeigen</a>{/if}
 	</p>

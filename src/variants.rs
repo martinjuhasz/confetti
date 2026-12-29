@@ -1,4 +1,5 @@
-//! Varianten je Person: Platzhalter eines Profils und die Werte, die je Person dafür eingesetzt werden.
+//! Varianten: Platzhalter eines Profils und die Sätze von Werten, die dafür eingesetzt werden.
+//! Eine Variante ist zum Beispiel eine Person, ein Gerät oder ein Postfach.
 //!
 //! Die Werte gehören nicht zu einer Version. Sie werden bei jeder Auslieferung in die fertige Datei
 //! eingesetzt und gelten deshalb sofort, ohne dass das Profil neu veröffentlicht wird.
@@ -21,7 +22,7 @@ use crate::{
     error::ApiError,
     payloads::{FieldError, valid_variable},
     profiles::{self, ProfileDetail},
-    session::AdminUser,
+    session::CurrentUser,
 };
 
 pub fn routes() -> Router<AppState> {
@@ -113,8 +114,8 @@ pub(crate) async fn list(
     Ok(out)
 }
 
-/// Name und entschlüsselte Werte einer Person, bereit zum Einsetzen.
-/// Fehlt ein Wert, gibt es einen Konflikt mit einer Meldung, die Person und Platzhalter nennt.
+/// Name und entschlüsselte Werte einer Variante, bereit zum Einsetzen.
+/// Fehlt ein Wert, gibt es einen Konflikt mit einer Meldung, die Variante und Platzhalter nennt.
 pub(crate) async fn values(
     state: &AppState,
     profile_id: i64,
@@ -186,7 +187,7 @@ struct VariablesInput {
 
 /// Legt fest, welche Platzhalter das Profil kennt. Werte zu entfernten Platzhaltern werden gelöscht.
 async fn set_variables(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<VariablesInput>,
@@ -298,7 +299,7 @@ fn clean_value(key: &str, value: &Value) -> Result<Option<String>, ApiError> {
     Ok(Some(text.clone()))
 }
 
-/// Speichert die Werte einer Person. Unbekannte Schlüssel werden verworfen.
+/// Speichert die Werte einer Variante. Unbekannte Schlüssel werden verworfen.
 async fn write(
     conn: &mut SqliteConnection,
     state: &AppState,
@@ -326,7 +327,7 @@ async fn write(
     let vals = Value::Object(plain).to_string();
     let taken = |e: sqlx::Error| match &e {
         sqlx::Error::Database(db) if db.is_unique_violation() => {
-            problem("name", "Diese Person gibt es in diesem Profil schon.")
+            problem("name", "Diese Variante gibt es in diesem Profil schon.")
         }
         _ => ApiError::from(e),
     };
@@ -395,7 +396,7 @@ async fn write(
 }
 
 async fn create(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<VariantInput>,
@@ -408,14 +409,14 @@ async fn create(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Person angelegt: {name}"),
+        &format!("Variante angelegt: {name}"),
     )
     .await;
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
 async fn update(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, variant_id)): Path<(i64, i64)>,
     Json(input): Json<VariantInput>,
@@ -437,15 +438,15 @@ async fn update(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Werte der Person geändert: {name}{secrets}"),
+        &format!("Werte der Variante geändert: {name}{secrets}"),
     )
     .await;
     Ok(Json(detail))
 }
 
-/// Entfernt eine Person samt ihren Werten und ihren Download-Links.
+/// Entfernt eine Variante samt ihren Werten und ihren Download-Links.
 async fn remove(
-    AdminUser(user): AdminUser,
+    CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path((id, variant_id)): Path<(i64, i64)>,
 ) -> Result<Json<ProfileDetail>, ApiError> {
@@ -461,7 +462,7 @@ async fn remove(
         &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
-        &format!("Person entfernt: {name}"),
+        &format!("Variante entfernt: {name}"),
     )
     .await;
     Ok(Json(detail))

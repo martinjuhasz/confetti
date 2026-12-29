@@ -22,7 +22,7 @@ use crate::{
     config::OidcConfig,
     db::now,
     session::{self, cookie_value, hash_token},
-    users::{self, Role},
+    users,
 };
 
 const LOGIN_SECONDS: i64 = 600;
@@ -275,10 +275,14 @@ pub async fn callback(
         }
         Err(e) => {
             tracing::warn!(error = ?e, "Anmeldung abgelehnt");
+            let reason = match e.is::<NotAdmin>() {
+                true => "zugang",
+                false => "anmeldung",
+            };
             (
                 StatusCode::SEE_OTHER,
                 [
-                    (header::LOCATION, "/?fehler=anmeldung".to_owned()),
+                    (header::LOCATION, format!("/?fehler={reason}")),
                     (header::SET_COOKIE, clear_login),
                 ],
             )
@@ -286,6 +290,18 @@ pub async fn callback(
         }
     }
 }
+
+/// Die Anmeldung beim Anbieter hat geklappt, aber das Konto ist nicht in der Admin-Gruppe.
+#[derive(Debug)]
+struct NotAdmin;
+
+impl std::fmt::Display for NotAdmin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Konto ist nicht in der Admin-Gruppe")
+    }
+}
+
+impl std::error::Error for NotAdmin {}
 
 async fn finish_login(
     state: &AppState,
@@ -316,16 +332,18 @@ async fn finish_login(
     }
 
     let identity = state.oidc.finish(code, nonce, verifier).await?;
-    let role = Role::from_groups(&identity.groups, &state.config.oidc.admin_group);
+    // Wer nicht in der Admin-Gruppe ist, bekommt weder Nutzer noch Sitzung.
+    if !users::is_admin(&identity.groups, &state.config.oidc.admin_group) {
+        return Err(NotAdmin.into());
+    }
     let user = users::upsert_on_login(
         &state.db,
         &identity.subject,
         &identity.name,
         identity.email.as_deref(),
-        role,
     )
     .await?;
-    tracing::info!(user_id = user.id, role = role.as_str(), "angemeldet");
+    tracing::info!(user_id = user.id, "angemeldet");
     let token = session::create(&state.db, user.id).await?;
     Ok((token, return_to))
 }

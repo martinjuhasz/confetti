@@ -108,7 +108,7 @@
 		<p class="help">
 			Platzhalter für Text- und Passwortfelder:
 			{#each variables as variable (variable.key)}<code>{`{{${variable.key}}}`}</code>{' '}{/each}
-			– beim Laden steht dort der Wert der jeweiligen Person.
+			– beim Laden steht dort der Wert der jeweiligen Variante.
 		</p>
 	{/if}
 

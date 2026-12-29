@@ -5,11 +5,11 @@
 		profileId: number;
 		/** Ohne veröffentlichte Version gibt es nichts auszuliefern. */
 		published: boolean;
-		/** Hat das Profil Platzhalter, gehört jeder Link zu einer Person. */
-		perPerson: boolean;
+		/** Hat das Profil Platzhalter, gehört jeder Link zu einer Variante. */
+		hasVariants: boolean;
 		variants: Variant[];
 	}
-	let { profileId, published, perPerson, variants }: Props = $props();
+	let { profileId, published, hasVariants, variants }: Props = $props();
 	let variantId = $state<number | ''>('');
 	const base = $derived(`/profiles/${profileId}/links`);
 
@@ -61,7 +61,7 @@
 				label,
 				hours,
 				single_use: singleUse,
-				variant_id: perPerson && variantId !== '' ? variantId : null
+				variant_id: hasVariants && variantId !== '' ? variantId : null
 			});
 			label = '';
 			await load();
@@ -96,18 +96,18 @@
 	<h2>Auslieferung per Link</h2>
 	<p class="muted">
 		Ein Link führt auf eine Anleitungsseite und liefert immer die neueste veröffentlichte Version. Wer ihn hat,
-		bekommt die Passwörter im Klartext, auch ohne Anmeldung. Deshalb kurze Laufzeiten wählen.
+		bekommt die Passwörter im Klartext, ganz ohne Anmeldung. Deshalb kurze Laufzeiten wählen.
 	</p>
 
 	{#if !published}
 		<p class="muted">Veröffentliche zuerst eine Version.</p>
-	{:else if perPerson && variants.length === 0}
-		<p class="muted">Das Profil hat Platzhalter. Lege oben unter „Personen“ zuerst eine Person an.</p>
+	{:else if hasVariants && variants.length === 0}
+		<p class="muted">Das Profil hat Platzhalter. Lege oben unter „Varianten“ zuerst eine Variante an.</p>
 	{:else}
 		<form class="row create" onsubmit={create}>
-			{#if perPerson}
+			{#if hasVariants}
 				<label>
-					<span class="label">Person</span>
+					<span class="label">Variante</span>
 					<select bind:value={variantId} aria-invalid={errors.variant_id ? 'true' : undefined}>
 						<option value="">Bitte wählen</option>
 						{#each variants as variant (variant.id)}
@@ -130,7 +130,7 @@
 				<input type="checkbox" bind:checked={singleUse} />
 				<span>nur ein Abruf</span>
 			</label>
-			<button type="submit" class="primary" disabled={busy || !label.trim() || (perPerson && variantId === '')}>Link anlegen</button>
+			<button type="submit" class="primary" disabled={busy || !label.trim() || (hasVariants && variantId === '')}>Link anlegen</button>
 		</form>
 		{#if errors.label}<p class="field-error" role="alert">{errors.label}</p>{/if}
 		{#if errors.variant_id}<p class="field-error" role="alert">{errors.variant_id}</p>{/if}
@@ -164,7 +164,7 @@
 				<tbody>
 					{#each links as link (link.id)}
 						<tr>
-							<td>{link.label}{#if link.person} <span class="muted">({link.person})</span>{/if}{#if link.single_use} <span class="tag">einmalig</span>{/if}</td>
+							<td>{link.label}{#if link.variant} <span class="muted">({link.variant})</span>{/if}{#if link.single_use} <span class="tag">einmalig</span>{/if}</td>
 							<td><span class={['tag', { ok: link.status === 'active' }]}>{statusText[link.status]}</span></td>
 							<td>{formatTime(link.expires_at)}</td>
 							<td>{link.use_count}</td>

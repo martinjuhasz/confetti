@@ -7,17 +7,13 @@ use std::collections::HashMap;
 use axum::http::{Method, StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use common::*;
-use mopo::{
-    render::{PayloadData, Secrets, Snapshot, Stamp, render},
-    users::Role,
-};
+use mopo::render::{PayloadData, Secrets, Snapshot, Stamp, render};
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn nur_admins() {
+async fn nur_mit_anmeldung() {
     let portal = setup().await;
     let id = portal.new_profile("Geheim").await;
-    let reader = login_as(&portal.pool, "leser", Role::Reader).await;
     let paths = [
         (Method::GET, "/api/profiles".to_owned()),
         (Method::GET, "/api/payload-kinds".to_owned()),
@@ -39,15 +35,6 @@ async fn nur_admins() {
         ),
     ];
     for (method, path) in paths {
-        let (status, _) = portal
-            .raw(
-                method.clone(),
-                &path,
-                Some(&reader),
-                Some(json!({ "name": "x" })),
-            )
-            .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "Leser {method} {path}");
         let (status, _) = portal
             .raw(method.clone(), &path, None, Some(json!({ "name": "x" })))
             .await;

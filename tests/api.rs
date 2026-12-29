@@ -10,8 +10,7 @@ use mopo::{
     AppState, app,
     config::{Config, OidcConfig, parse_public_url},
     crypto::MasterKey,
-    db, session,
-    users::{self, Role},
+    db, session, users,
 };
 use sqlx::SqlitePool;
 use tower::ServiceExt;
@@ -39,8 +38,8 @@ async fn setup() -> (Router, SqlitePool) {
 }
 
 /// Legt einen Nutzer mit Sitzung an und liefert den Cookie-Header.
-async fn login_as(pool: &SqlitePool, subject: &str, role: Role) -> String {
-    let user = users::upsert_on_login(pool, subject, subject, None, role)
+async fn login_as(pool: &SqlitePool, subject: &str) -> String {
+    let user = users::upsert_on_login(pool, subject, subject, None)
         .await
         .unwrap();
     let token = session::create(pool, user.id).await.unwrap();
@@ -78,7 +77,7 @@ async fn healthz_antwortet_mit_schutz_headern() {
 #[tokio::test]
 async fn ohne_sitzung_401() {
     let (app, _) = setup().await;
-    for path in ["/api/me", "/api/users"] {
+    for path in ["/api/me", "/api/profiles", "/api/audit"] {
         let (status, _, body) = send(&app, get(path, None)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         assert!(body.contains("unauthorized"));
@@ -88,16 +87,14 @@ async fn ohne_sitzung_401() {
 }
 
 #[tokio::test]
-async fn me_liefert_nutzer_und_rolle() {
+async fn me_liefert_den_nutzer() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna", Role::Reader).await;
+    let cookie = login_as(&pool, "anna").await;
     let (status, _, body) = send(&app, get("/api/me", Some(&cookie))).await;
     assert_eq!(status, StatusCode::OK);
     let json: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(
-        (json["name"].as_str(), json["role"].as_str()),
-        (Some("anna"), Some("reader"))
-    );
+    assert_eq!(json["name"].as_str(), Some("anna"));
+    assert!(json.get("role").is_none(), "Rollen gibt es nicht mehr");
     assert!(
         json.get("subject").is_none(),
         "die Kennung des Anbieters bleibt intern"
@@ -105,25 +102,9 @@ async fn me_liefert_nutzer_und_rolle() {
 }
 
 #[tokio::test]
-async fn nutzerliste_nur_fuer_admins() {
-    let (app, pool) = setup().await;
-    let reader = login_as(&pool, "leser", Role::Reader).await;
-    let admin = login_as(&pool, "chefin", Role::Admin).await;
-
-    let (status, _, body) = send(&app, get("/api/users", Some(&reader))).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(!body.contains("chefin"));
-
-    let (status, _, body) = send(&app, get("/api/users", Some(&admin))).await;
-    assert_eq!(status, StatusCode::OK);
-    let list: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
-    assert_eq!(list.len(), 2);
-}
-
-#[tokio::test]
 async fn abgelaufene_sitzung_gilt_nicht() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna", Role::Admin).await;
+    let cookie = login_as(&pool, "anna").await;
     sqlx::query("UPDATE sessions SET expires_at = ?")
         .bind(db::now() - 1)
         .execute(&pool)
@@ -133,22 +114,26 @@ async fn abgelaufene_sitzung_gilt_nicht() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+/// Die frühere Nutzerliste und alles für Leser gibt es nicht mehr.
 #[tokio::test]
-async fn rolle_folgt_der_letzten_anmeldung() {
+async fn schnittstellen_fuer_leser_sind_weg() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna", Role::Admin).await;
-    // Bei der nächsten Anmeldung ist sie nicht mehr in der Admin-Gruppe.
-    users::upsert_on_login(&pool, "anna", "anna", None, Role::Reader)
-        .await
-        .unwrap();
-    let (status, _, _) = send(&app, get("/api/users", Some(&cookie))).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let cookie = login_as(&pool, "anna").await;
+    for path in [
+        "/api/users",
+        "/api/shared",
+        "/api/shared/1/download",
+        "/api/profiles/1/grants",
+    ] {
+        let (status, _, _) = send(&app, get(path, Some(&cookie))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+    }
 }
 
 #[tokio::test]
 async fn abmelden_beendet_die_sitzung() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna", Role::Reader).await;
+    let cookie = login_as(&pool, "anna").await;
     let logout = Request::post("/auth/logout")
         .header(header::COOKIE, &cookie)
         .header(header::ORIGIN, ORIGIN)
@@ -169,7 +154,7 @@ async fn abmelden_beendet_die_sitzung() {
 #[tokio::test]
 async fn aendernde_anfragen_von_fremder_seite_abgelehnt() {
     let (app, pool) = setup().await;
-    let cookie = login_as(&pool, "anna", Role::Reader).await;
+    let cookie = login_as(&pool, "anna").await;
     let post = |name: &'static str, value: &'static str| {
         Request::post("/auth/logout")
             .header(header::COOKIE, &cookie)
@@ -220,4 +205,41 @@ async fn unbekannte_api_pfade_sind_404_und_keine_oberflaeche() {
     let (status, _, body) = send(&app, get("/api/gibt-es-nicht", None)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body.contains("not_found"));
+}
+
+/// Die Umstellung auf „nur Admins“ darf keinem früheren Leser eine Admin-Sitzung hinterlassen.
+#[tokio::test]
+async fn umstellung_entfernt_leser_samt_sitzungen() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    for sql in [
+        "PRAGMA foreign_keys = ON",
+        include_str!("../migrations/0001_init.sql"),
+        include_str!("../migrations/0002_profiles.sql"),
+        include_str!("../migrations/0003_delivery.sql"),
+        include_str!("../migrations/0004_profile_options.sql"),
+        include_str!("../migrations/0005_variants.sql"),
+        "INSERT INTO users (id, subject, name, role, created_at, last_login_at) VALUES
+            (1, 'a', 'Chefin', 'admin', 0, 0), (2, 'l', 'Leser', 'reader', 0, 0);
+         INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
+            ('ha', 1, 0, 9999999999), ('hl', 2, 0, 9999999999);
+         INSERT INTO profiles (id, name, identifier, uuid, created_at, updated_at) VALUES (1, 'P', 'i', 'u', 0, 0);
+         INSERT INTO profile_grants (profile_id, user_id) VALUES (1, 2);",
+        include_str!("../migrations/0006_admins_only.sql"),
+    ] {
+        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
+    }
+    let users: Vec<(String,)> = sqlx::query_as("SELECT name FROM users")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(users, [("Chefin".to_owned(),)]);
+    let sessions: Vec<(String,)> = sqlx::query_as("SELECT token_hash FROM sessions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(sessions, [("ha".to_owned(),)]);
 }

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import { roleLabel } from '#lib';
 	import { page } from '$app/state';
 	import type { LayoutProps } from './$types';
 
@@ -9,6 +8,7 @@
 
 	const loginErrors: Record<string, string> = {
 		anmeldung: 'Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte versuche es erneut.',
+		zugang: 'Dein Konto hat keinen Zugang zu Mopo. Zugang haben nur Mitglieder der Admin-Gruppe.',
 		anbieter: 'Der Anmeldedienst ist gerade nicht erreichbar.'
 	};
 	const loginError = $derived(loginErrors[page.url.searchParams.get('fehler') ?? '']);
@@ -27,15 +27,10 @@
 	const isCurrent = (href: string) =>
 		href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/profile/') : page.url.pathname === href;
 
-	const nav = $derived([
+	const nav = [
 		{ href: '/', label: 'Profile' },
-		...(data.user?.role === 'admin'
-			? [
-					{ href: '/nutzer', label: 'Nutzer' },
-					{ href: '/protokoll', label: 'Protokoll' }
-				]
-			: [])
-	]);
+		{ href: '/protokoll', label: 'Protokoll' }
+	];
 </script>
 
 <svelte:head>
@@ -53,7 +48,6 @@
 		</nav>
 		<div class="who">
 			<span class="name">{data.user.name}</span>
-			<span class={['badge', { admin: data.user.role === 'admin' }]}>{roleLabel[data.user.role]}</span>
 			<button type="button" onclick={logout} disabled={loggingOut}>Abmelden</button>
 		</div>
 	</header>
@@ -157,17 +151,6 @@
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
-	}
-	.badge {
-		font-size: 0.75rem;
-		padding: 0.1rem 0.5rem;
-		border-radius: 999px;
-		border: 1px solid var(--border);
-		color: var(--muted);
-	}
-	.badge.admin {
-		border-color: var(--accent);
-		color: var(--accent);
 	}
 	.button {
 		display: inline-block;

@@ -841,7 +841,7 @@ pub fn valid_variable(key: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// Ersetzt Platzhalter durch die Werte einer Person. Unbekannte bleiben stehen.
+/// Ersetzt Platzhalter durch die Werte einer Variante. Unbekannte bleiben stehen.
 pub fn fill(text: &str, values: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -883,7 +883,7 @@ fn check_text(
     if text.chars().any(char::is_control) {
         return Err(error(field, "Enthält unzulässige Steuerzeichen."));
     }
-    // Mit Platzhalter steht der endgültige Wert erst je Person fest.
+    // Mit Platzhalter steht der endgültige Wert erst je Variante fest.
     if !placeholders(text).is_empty() {
         return Ok(Some(json!(text)));
     }

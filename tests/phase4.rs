@@ -1,4 +1,4 @@
-//! Phase 4: rohe Payloads, Import, Versionsvergleich und Varianten je Person.
+//! Phase 4: rohe Payloads, Import, Versionsvergleich und Varianten.
 
 mod common;
 
@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use axum::http::{Method, StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use common::*;
-use mopo::users::Role;
 use plist::Value as Plist;
 use serde_json::{Value, json};
 
@@ -366,7 +365,7 @@ async fn versionsvergleich() {
 }
 
 #[tokio::test]
-async fn varianten_je_person() {
+async fn varianten() {
     let portal = setup().await;
     let id = portal.new_profile("Familien-Mail").await;
     let path = format!("/api/profiles/{id}");
@@ -418,12 +417,12 @@ async fn varianten_je_person() {
         .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
 
-    let person = |name: &str, user: &str, pw: Value| json!({ "name": name, "values": { "name": name, "benutzer": user, "fremd": "x" }, "secrets": { "passwort": pw } });
+    let values_of = |name: &str, user: &str, pw: Value| json!({ "name": name, "values": { "name": name, "benutzer": user, "fremd": "x" }, "secrets": { "passwort": pw } });
     let with_erika = portal
         .ok(
             Method::POST,
             &format!("{path}/variants"),
-            Some(person("Erika", "erika", json!("erika-geheim"))),
+            Some(values_of("Erika", "erika", json!("erika-geheim"))),
         )
         .await;
     let erika = with_erika["variants"][0]["id"].as_i64().unwrap();
@@ -436,7 +435,7 @@ async fn varianten_je_person() {
         .ok(
             Method::POST,
             &format!("{path}/variants"),
-            Some(person("Max", "max", Value::Null)),
+            Some(values_of("Max", "max", Value::Null)),
         )
         .await;
     let max = with_max["variants"]
@@ -452,7 +451,7 @@ async fn varianten_je_person() {
         .call(
             Method::POST,
             &format!("{path}/variants"),
-            Some(person("Erika", "x", Value::Null)),
+            Some(values_of("Erika", "x", Value::Null)),
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -461,7 +460,7 @@ async fn varianten_je_person() {
     let (_, detail) = text(&portal, &path).await;
     assert!(!detail.contains("erika-geheim"));
 
-    // Ohne Person gibt es die Datei nicht; mit Person sind ihre Werte eingesetzt.
+    // Ohne Variante gibt es die Datei nicht; mit Variante sind ihre Werte eingesetzt.
     let (status, _) = text(&portal, &format!("{path}/versions/1/download")).await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, file) = text(
@@ -487,7 +486,7 @@ async fn varianten_je_person() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(body.contains("Max") && body.contains("Passwort"), "{body}");
 
-    // Ein Link gehört zu einer Person.
+    // Ein Link gehört zu einer Variante.
     let link = |variant: Value| json!({ "label": "iPhone", "hours": 24, "variant_id": variant });
     let (status, body) = portal
         .call(
@@ -513,7 +512,7 @@ async fn varianten_je_person() {
             Some(link(json!(erika))),
         )
         .await;
-    assert_eq!(created["link"]["person"], "Erika");
+    assert_eq!(created["link"]["variant"], "Erika");
     let page = created["url"]
         .as_str()
         .unwrap()
@@ -522,7 +521,7 @@ async fn varianten_je_person() {
         .to_owned();
     let (status, bytes) = portal.raw(Method::GET, &page, None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(String::from_utf8_lossy(&bytes).contains("Für Erika"));
+    assert!(String::from_utf8_lossy(&bytes).contains("Erika · Version 1"));
     let (status, bytes) = portal
         .raw(
             Method::GET,
@@ -539,7 +538,7 @@ async fn varianten_je_person() {
         .ok(
             Method::PUT,
             &format!("{path}/variants/{erika}"),
-            Some(person("Erika", "erika", json!("ganz-neu"))),
+            Some(values_of("Erika", "erika", json!("ganz-neu"))),
         )
         .await;
     let (_, bytes) = portal
@@ -553,71 +552,19 @@ async fn varianten_je_person() {
     let file = String::from_utf8_lossy(&bytes);
     assert!(file.contains("ganz-neu") && !file.contains("erika-geheim"));
 
-    // Leser: laden nur, wenn ihnen eine Person zugeordnet ist.
-    let reader = login_as(&portal.pool, "leserin", Role::Reader).await;
-    let (reader_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE subject = 'leserin'")
-        .fetch_one(&portal.pool)
-        .await
-        .unwrap();
-    let shared = || async {
-        let (_, bytes) = portal
-            .raw(Method::GET, "/api/shared", Some(&reader), None)
-            .await;
-        serde_json::from_slice::<Value>(&bytes).unwrap()
-    };
-    portal
-        .ok(
-            Method::PUT,
-            &format!("{path}/grants"),
-            Some(json!({ "user_ids": [reader_id] })),
-        )
-        .await;
-    assert_eq!(shared().await[0]["loadable"], false);
-    let (status, _) = portal
-        .raw(
-            Method::GET,
-            &format!("/api/shared/{id}/download"),
-            Some(&reader),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let mut map = serde_json::Map::new();
-    map.insert(reader_id.to_string(), json!(erika));
-    let grants = portal
-        .ok(
-            Method::PUT,
-            &format!("{path}/grants"),
-            Some(json!({ "user_ids": [reader_id], "variants": map })),
-        )
-        .await;
-    assert_eq!(grants[0]["variant_id"], erika);
-    assert_eq!(shared().await[0]["loadable"], true);
-    let (status, bytes) = portal
-        .raw(
-            Method::GET,
-            &format!("/api/shared/{id}/download"),
-            Some(&reader),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(String::from_utf8_lossy(&bytes).contains("ganz-neu"));
-
-    // Mit der Person verschwinden ihr Link und ihre Werte; die Freigabe verliert nur die Zuordnung.
+    // Mit der Variante verschwinden ihr Link und ihre Werte.
     portal
         .ok(Method::DELETE, &format!("{path}/variants/{erika}"), None)
         .await;
     let (status, _) = portal.raw(Method::GET, &page, None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(shared().await[0]["loadable"], false);
     let (left,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM variant_secrets")
         .fetch_one(&portal.pool)
         .await
         .unwrap();
     assert_eq!(left, 0);
 
-    // Eine Kopie behält die Platzhalter, aber nicht die Personen.
+    // Eine Kopie behält die Platzhalter, aber nicht die Varianten.
     let copy = portal
         .ok(Method::POST, &format!("{path}/duplicate"), None)
         .await;

@@ -1,17 +1,10 @@
-export type Role = 'admin' | 'reader';
-
 export interface User {
 	id: number;
 	name: string;
 	email: string | null;
-	role: Role;
 	/** Unix-Sekunden */
 	last_login_at: number;
-	/** Leser: sieht alle Profile statt nur einzeln freigegebener. */
-	all_profiles: boolean;
 }
-
-export const roleLabel: Record<Role, string> = { admin: 'Admin', reader: 'Leser' };
 
 export type FieldInput =
 	| { type: 'text'; format: 'plain' | 'host' | 'http_url' | 'url' | 'email'; max: number }
@@ -94,14 +87,14 @@ export interface ProfileSummary {
 	published_at: number | null;
 }
 
-/** Ein Platzhalter `{{key}}`, der je Person einen eigenen Wert bekommt. */
+/** Ein Platzhalter `{{key}}`, der je Variante einen eigenen Wert bekommt. */
 export interface Variable {
 	key: string;
 	label: string;
 	secret: boolean;
 }
 
-/** Eine Person mit ihren Werten für die Platzhalter. */
+/** Eine Variante des Profils: ein Satz Werte für die Platzhalter, zum Beispiel je Person oder Gerät. */
 export interface Variant {
 	id: number;
 	name: string;
@@ -157,8 +150,8 @@ export interface DownloadLink {
 	use_count: number;
 	last_used_at: number | null;
 	last_version: number | null;
-	/** Person, deren Werte der Link ausliefert. */
-	person: string | null;
+	/** Name der Variante, deren Werte der Link ausliefert. */
+	variant: string | null;
 	status: LinkStatus;
 }
 
@@ -167,27 +160,6 @@ export interface CreatedLink {
 	link: DownloadLink;
 	url: string;
 	qr_svg: string;
-}
-
-export interface Grant {
-	user_id: number;
-	name: string;
-	email: string | null;
-	granted: boolean;
-	all_profiles: boolean;
-	/** Person, deren Werte dieser Leser bekommt. */
-	variant_id: number | null;
-}
-
-/** Ein Profil, das der angemeldete Nutzer laden darf. */
-export interface SharedProfile {
-	id: number;
-	name: string;
-	description: string;
-	version: number;
-	published_at: number;
-	/** Falsch, wenn das Profil je Person ausgeliefert wird und noch keine zugeordnet ist. */
-	loadable: boolean;
 }
 
 export interface AuditEntry {
