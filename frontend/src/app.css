@@ -1,0 +1,153 @@
+/* Gemeinsame Formular- und Tabellenstile. Farben kommen aus den Variablen im Layout. */
+button,
+.btn {
+	font: inherit;
+	padding: 0.4rem 0.9rem;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	color: var(--text);
+	cursor: pointer;
+	text-decoration: none;
+	display: inline-block;
+}
+button:hover:not(:disabled),
+.btn:hover {
+	border-color: var(--muted);
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+	font-weight: 600;
+}
+button.danger {
+	color: var(--danger);
+}
+button.link {
+	border: none;
+	background: none;
+	padding: 0;
+	color: var(--accent);
+	text-decoration: underline;
+}
+input[type='text'],
+input[type='password'],
+input[type='number'],
+input[type='email'],
+input[type='url'],
+select,
+textarea {
+	font: inherit;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 0.45rem 0.6rem;
+	border-radius: 6px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+input[aria-invalid='true'],
+select[aria-invalid='true'] {
+	border-color: var(--danger);
+}
+label.field {
+	display: block;
+	margin-bottom: 0.9rem;
+}
+label.field > span.label {
+	display: block;
+	font-size: 0.85rem;
+	font-weight: 600;
+	margin-bottom: 0.2rem;
+}
+label.check {
+	display: flex;
+	gap: 0.5rem;
+	align-items: baseline;
+	margin-bottom: 0.9rem;
+}
+.help {
+	display: block;
+	font-size: 0.8rem;
+	color: var(--muted);
+	margin-top: 0.2rem;
+}
+.error {
+	color: var(--danger);
+}
+.field-error {
+	display: block;
+	font-size: 0.8rem;
+	color: var(--danger);
+	margin-top: 0.2rem;
+}
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+.card + .card,
+section + section {
+	margin-top: 1.25rem;
+}
+h2 {
+	font-size: 1.1rem;
+	margin: 0 0 0.75rem;
+}
+h3 {
+	font-size: 0.95rem;
+	margin: 1.25rem 0 0.75rem;
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--border);
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+}
+th,
+td {
+	text-align: left;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--border);
+}
+th {
+	font-size: 0.8rem;
+	color: var(--muted);
+	font-weight: 600;
+}
+tbody tr:last-child td {
+	border-bottom: none;
+}
+.table-wrap {
+	overflow-x: auto;
+}
+.tag {
+	font-size: 0.75rem;
+	padding: 0.1rem 0.5rem;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	color: var(--muted);
+	white-space: nowrap;
+}
+.tag.warn {
+	border-color: #b7791f;
+	color: #b7791f;
+}
+.tag.ok {
+	border-color: #2f855a;
+	color: #2f855a;
+}

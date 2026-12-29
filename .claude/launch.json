@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mopo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "set -a; . ./.env.example; MOPO_DATA_DIR=$(mktemp -d); MOPO_MASTER_KEY=$(openssl rand -base64 32); exec cargo run"
+      ],
+      "port": 8080
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+<script lang="ts">
+	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
+
+	interface Props {
+		kind: KindSpec;
+		/** Vorhandener Payload beim Bearbeiten; fehlt beim Anlegen. */
+		payload?: Payload;
+		onsave: (body: PayloadBody) => Promise<void>;
+		oncancel: () => void;
+	}
+	let { kind, payload, onsave, oncancel }: Props = $props();
+
+	type Values = Record<string, string | number | boolean | StoredFile | null | undefined>;
+
+	function initialValues(): Values {
+		const values: Values = {};
+		for (const field of kind.fields) {
+			values[field.key] = payload ? payload.fields[field.key] : (field.default ?? undefined);
+		}
+		return values;
+	}
+	const stored = (key: string) => payload?.secrets.includes(key) ?? false;
+
+	let values = $state(initialValues());
+	/** Neu eingegebene Passwörter und neu gewählte geheime Dateien. */
+	let secrets = $state<Record<string, string | StoredFile>>({});
+	let remove = $state<Record<string, boolean>>({});
+	let errors = $state<Record<string, string>>({});
+	let message = $state('');
+	let saving = $state(false);
+
+	function visible(field: FieldSpec): boolean {
+		if (!field.show_if) return true;
+		const [other, allowed] = field.show_if;
+		return allowed.includes(String(values[other] ?? ''));
+	}
+
+	async function pick(field: FieldSpec, event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file || field.input.type !== 'file') return;
+		if (file.size > field.input.max_bytes) {
+			errors[field.key] = `Die Datei ist größer als ${Math.round(field.input.max_bytes / 1024)} kB.`;
+			input.value = '';
+			return;
+		}
+		delete errors[field.key];
+		const read = await readFile(file);
+		if (field.input.secret) secrets[field.key] = read;
+		else values[field.key] = read;
+	}
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		const body: PayloadBody = { kind: kind.id, fields: {}, secrets: {} };
+		for (const field of kind.fields) {
+			if (!visible(field)) continue;
+			const type = field.input.type;
+			const secret = type === 'secret' || (field.input.type === 'file' && field.input.secret);
+			if (secret) {
+				if (remove[field.key]) body.secrets[field.key] = null;
+				else if (secrets[field.key]) body.secrets[field.key] = secrets[field.key];
+				// Der Dateiname einer gespeicherten geheimen Datei reist in den gewöhnlichen Feldern mit.
+				if (type === 'file' && values[field.key]) body.fields[field.key] = values[field.key];
+			} else {
+				const value = values[field.key];
+				body.fields[field.key] = value === '' || value === undefined ? null : value;
+			}
+		}
+		saving = true;
+		errors = {};
+		message = '';
+		try {
+			await onsave(body);
+		} catch (e) {
+			if (e instanceof ApiError && e.fields.length) {
+				errors = Object.fromEntries(e.fields.map((f) => [f.field, f.message]));
+			}
+			message = e instanceof Error ? e.message : 'Speichern fehlgeschlagen.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	const fileSize = (file: StoredFile) => (file.data ? `${Math.ceil((file.data.length * 3) / 4 / 1024)} kB` : '');
+</script>
+
+<form onsubmit={submit} novalidate>
+	{#if kind.notice}<p class="muted">{kind.notice}</p>{/if}
+
+	{#each kind.fields as field (field.key)}
+		{const input = $derived(field.input)}
+		{const id = $derived(`f-${field.key}`)}
+		{const invalid = $derived(errors[field.key] ? 'true' : undefined)}
+		{#if field.group}<h3>{field.group}</h3>{/if}
+		{#if visible(field)}
+			{#if input.type === 'bool'}
+				<label class="check">
+					<input type="checkbox" bind:checked={values[field.key] as boolean} />
+					<span>{field.label}{#if field.help}<span class="help">{field.help}</span>{/if}</span>
+				</label>
+			{:else}
+				<label class="field" for={id}>
+					<span class="label">{field.label}{#if field.required}&nbsp;*{/if}</span>
+					{#if input.type === 'select'}
+						<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
+							{#each input.options as [value, label] (value)}<option {value}>{label}</option>{/each}
+						</select>
+					{:else if input.type === 'number'}
+						<input {id} type="number" min={input.min} max={input.max} bind:value={values[field.key]} aria-invalid={invalid} />
+					{:else if input.type === 'secret'}
+						<input
+							{id}
+							type="password"
+							autocomplete="new-password"
+							bind:value={secrets[field.key] as string}
+							disabled={remove[field.key]}
+							placeholder={stored(field.key) ? 'gespeichert – leer lassen, um es zu behalten' : ''}
+							aria-invalid={invalid}
+						/>
+					{:else if input.type === 'file'}
+						{const current = $derived((input.secret ? (secrets[field.key] ?? values[field.key]) : values[field.key]) as StoredFile | undefined)}
+						<input {id} type="file" accept={input.accept} onchange={(e) => pick(field, e)} aria-invalid={invalid} />
+						{#if current}
+							<span class="help file">
+								{#if input.format === 'png' && current.data}
+									<img src={`data:image/png;base64,${current.data}`} alt="" width="32" height="32" />
+								{/if}
+								{input.secret && !secrets[field.key] ? 'Gespeichert' : 'Gewählt'}: {current.name}
+								{fileSize(current)}
+								{#if !input.secret && !field.required}
+									<button type="button" class="link" onclick={() => (values[field.key] = undefined)}>entfernen</button>
+								{/if}
+							</span>
+						{/if}
+					{:else}
+						<input
+							{id}
+							type="text"
+							inputmode={input.format === 'email' ? 'email' : input.format === 'plain' ? undefined : 'url'}
+							autocapitalize={input.format === 'plain' ? undefined : 'none'}
+							spellcheck={input.format === 'plain' ? undefined : false}
+							bind:value={values[field.key]}
+							aria-invalid={invalid}
+						/>
+					{/if}
+					{#if errors[field.key]}<span class="field-error" role="alert">{errors[field.key]}</span>{/if}
+					{#if field.help}<span class="help">{field.help}</span>{/if}
+				</label>
+				{#if input.type === 'secret' && stored(field.key)}
+					<label class="check">
+						<input type="checkbox" bind:checked={remove[field.key]} />
+						<span>Gespeichertes Passwort entfernen</span>
+					</label>
+				{/if}
+			{/if}
+		{/if}
+	{/each}
+
+	{#if message}<p class="error" role="alert">{message}</p>{/if}
+	<div class="row">
+		<button type="submit" class="primary" disabled={saving}>{payload ? 'Speichern' : 'Hinzufügen'}</button>
+		<button type="button" onclick={oncancel} disabled={saving}>Abbrechen</button>
+	</div>
+</form>
+
+<style>
+	form {
+		max-width: 34rem;
+	}
+	.file {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.file img {
+		border-radius: 6px;
+		border: 1px solid var(--border);
+	}
+</style>

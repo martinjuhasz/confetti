@@ -1,0 +1,190 @@
+//! Sitzungen: Zufallstoken im Cookie, in der Datenbank nur dessen Hash.
+
+use axum::{
+    extract::FromRequestParts,
+    http::{HeaderMap, header, request::Parts},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
+
+use crate::{
+    AppState,
+    db::now,
+    error::ApiError,
+    users::{self, Role, User},
+};
+
+pub const SESSION_SECONDS: i64 = 7 * 24 * 3600;
+
+/// 32 zufällige Bytes als URL-taugliche Zeichenkette.
+pub fn random_token() -> String {
+    let bytes: [u8; 32] = rand::random();
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+pub fn hash_token(token: &str) -> String {
+    let digest = Sha256::digest(token.as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub async fn create(pool: &SqlitePool, user_id: i64) -> sqlx::Result<String> {
+    let token = random_token();
+    let t = now();
+    sqlx::query(
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(hash_token(&token))
+    .bind(user_id)
+    .bind(t)
+    .bind(t + SESSION_SECONDS)
+    .execute(pool)
+    .await?;
+    Ok(token)
+}
+
+pub async fn delete(pool: &SqlitePool, token: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+        .bind(hash_token(token))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_expired(pool: &SqlitePool) -> sqlx::Result<()> {
+    let t = now();
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+        .bind(t)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM login_attempts WHERE expires_at <= ?")
+        .bind(t)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Namen und Attribute der beiden Cookies. Über HTTPS mit `__Host-`-Präfix, das der Browser
+/// nur mit `Secure`, `Path=/` und ohne `Domain` annimmt.
+#[derive(Clone, Debug)]
+pub struct Cookies {
+    secure: bool,
+}
+
+impl Cookies {
+    pub fn new(secure: bool) -> Self {
+        Self { secure }
+    }
+
+    fn name(&self, base: &str) -> String {
+        if self.secure {
+            format!("__Host-{base}")
+        } else {
+            base.to_owned()
+        }
+    }
+
+    pub fn session_name(&self) -> String {
+        self.name("mopo_session")
+    }
+
+    pub fn login_name(&self) -> String {
+        self.name("mopo_login")
+    }
+
+    pub fn set(&self, name: &str, value: &str, max_age: i64) -> String {
+        let secure = if self.secure { "; Secure" } else { "" };
+        format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
+    }
+
+    pub fn clear(&self, name: &str) -> String {
+        self.set(name, "", 0)
+    }
+}
+
+/// Wert eines Cookies aus den Anfrage-Headern.
+pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// Der angemeldete Nutzer. Ohne gültige Sitzung endet die Anfrage mit 401.
+pub struct CurrentUser(pub User);
+
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let token = cookie_value(&parts.headers, &state.cookies.session_name())
+            .ok_or(ApiError::Unauthorized)?;
+        let user = users::by_session(&state.db, &hash_token(&token))
+            .await?
+            .ok_or(ApiError::Unauthorized)?;
+        Ok(Self(user))
+    }
+}
+
+/// Wie [`CurrentUser`], aber nur für Admins; Leser bekommen 403.
+pub struct AdminUser(pub User);
+
+impl FromRequestParts<AppState> for AdminUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let CurrentUser(user) = CurrentUser::from_request_parts(parts, state).await?;
+        if user.role != Role::Admin {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(Self(user))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn token_sind_lang_und_verschieden() {
+        let (a, b) = (random_token(), random_token());
+        assert_eq!(a.len(), 43);
+        assert_ne!(a, b);
+        assert_ne!(hash_token(&a), a);
+        assert_eq!(hash_token(&a).len(), 64);
+    }
+
+    #[test]
+    fn cookie_wird_gefunden() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("a=1; mopo_session=abc; b=2"),
+        );
+        assert_eq!(
+            cookie_value(&headers, "mopo_session").as_deref(),
+            Some("abc")
+        );
+        assert_eq!(cookie_value(&headers, "session"), None);
+        assert_eq!(cookie_value(&headers, "c"), None);
+    }
+
+    #[test]
+    fn cookie_attribute() {
+        let https = Cookies::new(true);
+        assert_eq!(https.session_name(), "__Host-mopo_session");
+        let set = https.set(&https.session_name(), "x", 60);
+        assert!(set.contains("HttpOnly") && set.contains("Secure") && set.contains("SameSite=Lax"));
+        assert!(
+            !Cookies::new(false)
+                .set("mopo_session", "x", 60)
+                .contains("Secure")
+        );
+    }
+}

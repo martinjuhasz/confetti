@@ -1,0 +1,8 @@
+# Nur für die lokale Entwicklung: ein Test-Anmeldedienst, an dem man sich mit beliebigem Namen anmelden kann.
+# Start: docker compose -f compose.dev.yaml up -d     Aussteller: http://localhost:8091/default
+services:
+  oidc:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.1
+    ports: ["127.0.0.1:8091:8091"]
+    environment:
+      SERVER_PORT: "8091"

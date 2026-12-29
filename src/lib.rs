@@ -1,0 +1,133 @@
+//! Mopo: Portal für iOS-Konfigurationsprofile.
+
+pub mod assets;
+pub mod audit;
+pub mod auth;
+pub mod config;
+pub mod crypto;
+pub mod db;
+pub mod delivery;
+pub mod error;
+pub mod payloads;
+pub mod profiles;
+pub mod render;
+pub mod session;
+pub mod users;
+
+use std::sync::Arc;
+
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use sqlx::SqlitePool;
+
+use crate::{
+    config::Config,
+    error::ApiError,
+    session::{AdminUser, Cookies, CurrentUser},
+    users::User,
+};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub db: SqlitePool,
+    pub oidc: Arc<auth::Oidc>,
+    pub cookies: Cookies,
+}
+
+impl AppState {
+    pub fn new(config: Config, db: SqlitePool) -> anyhow::Result<Self> {
+        let oidc = auth::Oidc::new(config.oidc.clone(), config.redirect_url())?;
+        let cookies = Cookies::new(config.is_https());
+        Ok(Self {
+            config: Arc::new(config),
+            db,
+            oidc: Arc::new(oidc),
+            cookies,
+        })
+    }
+}
+
+pub fn app(state: AppState) -> Router {
+    let api = Router::new()
+        .route("/me", get(me))
+        .route("/users", get(list_users))
+        .merge(profiles::routes())
+        .merge(delivery::api_routes())
+        .fallback(|| async { ApiError::NotFound });
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/auth/login", get(auth::login))
+        .route("/auth/callback", get(auth::callback))
+        .route("/auth/logout", post(auth::logout))
+        .nest("/api", api)
+        .merge(delivery::public_routes())
+        .fallback(assets::serve)
+        .layer(middleware::from_fn_with_state(state.clone(), same_origin))
+        .layer(middleware::from_fn(security_headers))
+        .with_state(state)
+}
+
+async fn healthz(State(state): State<AppState>) -> Result<&'static str, ApiError> {
+    sqlx::query("SELECT 1").execute(&state.db).await?;
+    Ok("ok")
+}
+
+async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
+    Json(user)
+}
+
+async fn list_users(
+    _: AdminUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<User>>, ApiError> {
+    Ok(Json(users::list(&state.db).await?))
+}
+
+/// Ändernde Anfragen nur von der eigenen Seite (Schutz vor CSRF, zusätzlich zu `SameSite=Lax`).
+async fn same_origin(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let safe = matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    );
+    if !safe {
+        let headers = request.headers();
+        let text = |name| {
+            headers
+                .get(name)
+                .and_then(|v: &HeaderValue| v.to_str().ok())
+        };
+        let allowed = match (text("origin"), text("sec-fetch-site")) {
+            (Some(origin), _) => origin == state.config.public_origin(),
+            (None, Some(site)) => matches!(site, "same-origin" | "none"),
+            // Kein Browser: es gibt kein fremdes Cookie, das missbraucht werden könnte.
+            (None, None) => true,
+        };
+        if !allowed {
+            return (StatusCode::FORBIDDEN, "fremde Herkunft").into_response();
+        }
+    }
+    next.run(request).await
+}
+
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let h = response.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    response
+}
