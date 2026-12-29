@@ -8,7 +8,7 @@ use plist::{Dictionary, Value as Plist};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::payloads::{self, Input};
+use crate::payloads::{self, Encode, Input};
 
 /// Ein Profilstand ohne Geheimnisse. So wird er auch je Version gespeichert.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -18,6 +18,12 @@ pub struct Snapshot {
     pub organization: String,
     pub identifier: String,
     pub uuid: String,
+    /// Tag (JJJJ-MM-TT), an dem das Gerät das Profil von selbst entfernt.
+    #[serde(default)]
+    pub removal_date: Option<String>,
+    /// Text, den das Gerät vor der Installation anzeigt.
+    #[serde(default)]
+    pub consent_text: String,
     pub payloads: Vec<PayloadData>,
 }
 
@@ -84,6 +90,15 @@ pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Re
     top.insert("PayloadType".into(), "Configuration".into());
     top.insert("PayloadUUID".into(), snapshot.uuid.clone().into());
     top.insert("PayloadVersion".into(), 1.into());
+    if let Some(t) = snapshot.removal_date.as_deref().and_then(day_to_unix) {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t as u64);
+        top.insert("RemovalDate".into(), Plist::Date(at.into()));
+    }
+    if !snapshot.consent_text.is_empty() {
+        let mut consent = Dictionary::new();
+        consent.insert("default".into(), snapshot.consent_text.clone().into());
+        top.insert("ConsentText".into(), Plist::Dictionary(consent));
+    }
 
     let mut out = Vec::new();
     Plist::Dictionary(top).to_writer_xml(&mut out)?;
@@ -108,6 +123,11 @@ fn render_payload(
     );
     dict.insert("PayloadUUID".into(), payload.uuid.clone().into());
     dict.insert("PayloadDisplayName".into(), kind.title(fields).into());
+    for (path, value) in &kind.fixed {
+        if let Some(value) = from_json(value) {
+            insert_path(&mut dict, path, value);
+        }
+    }
 
     let secret = |key: &str| -> Result<Option<String>> {
         if !payload.secrets.iter().any(|s| s == key) {
@@ -166,15 +186,18 @@ fn render_payload(
                     )),
                 }
             }
-            _ => match fields.get(field.key) {
-                Some(Value::String(s)) => Some(Plist::String(s.clone())),
-                Some(Value::Bool(b)) => Some(Plist::Boolean(*b)),
-                Some(Value::Number(n)) => n.as_i64().map(|n| Plist::Integer(n.into())),
-                _ => None,
-            },
+            _ => fields.get(field.key).and_then(from_json),
         };
+        let redacted = matches!(secrets, Secrets::Redacted)
+            && matches!(field.input, Input::Secret { .. } | Input::File { .. });
         if let Some(value) = value {
-            dict.insert(plist_key.into(), value);
+            // Geschwärzte Werte bleiben lesbarer Text, auch wo im echten Profil Binärdaten stehen.
+            let value = if redacted {
+                value
+            } else {
+                encode(value, field.encode)
+            };
+            insert_path(&mut dict, plist_key, value);
         }
     }
 
@@ -186,6 +209,33 @@ fn render_payload(
                 .and_then(Value::as_str)
                 .is_some_and(|u| u.starts_with("https://"));
             dict.insert("SubCalAccountUseSSL".into(), https.into());
+        }
+        "ldap" => {
+            // Ohne Suchbasis ist der Sucheintrag ungültig; dann entfällt er ganz.
+            if !fields.contains_key("search_base") {
+                dict.remove("LDAPSearchSettings");
+            }
+        }
+        "vpn_ikev2" | "wireguard" => {
+            let section = if kind.id == "wireguard" {
+                "VPN"
+            } else {
+                "IKEv2"
+            };
+            if kind.id == "vpn_ikev2" && fields.get("auth").and_then(Value::as_str) == Some("None")
+            {
+                insert_path(&mut dict, "IKEv2.ExtendedAuthEnabled", 1.into());
+            }
+            if fields.get("on_demand") == Some(&Value::Bool(true)) {
+                let mut rule = Dictionary::new();
+                rule.insert("Action".into(), "Connect".into());
+                insert_path(&mut dict, &format!("{section}.OnDemandEnabled"), 1.into());
+                insert_path(
+                    &mut dict,
+                    &format!("{section}.OnDemandRules"),
+                    Plist::Array(vec![Plist::Dictionary(rule)]),
+                );
+            }
         }
         "certificate" | "identity" => {
             if let Some(name) = fields
@@ -216,6 +266,118 @@ pub fn german_date(unix_seconds: i64) -> String {
     format!("{day:02}.{month:02}.{year}")
 }
 
+/// Einfache JSON-Werte als Plist; Listen nur aus Texten und Zahlen.
+fn from_json(value: &Value) -> Option<Plist> {
+    match value {
+        Value::String(s) => Some(Plist::String(s.clone())),
+        Value::Bool(b) => Some(Plist::Boolean(*b)),
+        Value::Number(n) => n.as_i64().map(|n| Plist::Integer(n.into())),
+        Value::Array(items) => Some(Plist::Array(items.iter().filter_map(from_json).collect())),
+        _ => None,
+    }
+}
+
+fn encode(value: Plist, encode: Encode) -> Plist {
+    let as_int = |v: &Plist| match v {
+        Plist::Boolean(b) => Some(i64::from(*b)),
+        Plist::String(s) => s.parse().ok(),
+        Plist::Integer(n) => n.as_signed(),
+        _ => None,
+    };
+    match encode {
+        Encode::Plain => value,
+        Encode::Int => as_int(&value)
+            .map(|n| Plist::Integer(n.into()))
+            .unwrap_or(value),
+        Encode::Data => match value {
+            Plist::String(s) => Plist::Data(s.into_bytes()),
+            other => other,
+        },
+        Encode::Array => Plist::Array(vec![value]),
+        Encode::IntArray => match as_int(&value) {
+            Some(n) => Plist::Array(vec![Plist::Integer(n.into())]),
+            None => Plist::Array(vec![value]),
+        },
+    }
+}
+
+/// Setzt einen Wert unter einem Pfad wie `IKEv2.RemoteAddress`. Der Abschnitt `0` steht für den
+/// einzigen Eintrag einer Liste (`APNs.0.Name`).
+fn insert_path(dict: &mut Dictionary, path: &str, value: Plist) {
+    let parts: Vec<&str> = path.split('.').collect();
+    put(dict, &parts, value);
+}
+
+fn put(dict: &mut Dictionary, parts: &[&str], value: Plist) {
+    let [first, rest @ ..] = parts else { return };
+    if rest.is_empty() {
+        dict.insert((*first).into(), value);
+        return;
+    }
+    let (in_list, rest) = match rest {
+        ["0", tail @ ..] => (true, tail),
+        _ => (false, rest),
+    };
+    if !dict.contains_key(first) {
+        let inner = Plist::Dictionary(Dictionary::new());
+        dict.insert(
+            (*first).into(),
+            if in_list {
+                Plist::Array(vec![inner])
+            } else {
+                inner
+            },
+        );
+    }
+    let inner = match dict.get_mut(first) {
+        Some(Plist::Dictionary(d)) => Some(d),
+        Some(Plist::Array(items)) => items.first_mut().and_then(Plist::as_dictionary_mut),
+        _ => None,
+    };
+    if let Some(inner) = inner {
+        put(inner, rest, value);
+    }
+}
+
+/// Unix-Sekunden (UTC, Mitternacht) eines Tages im Format JJJJ-MM-TT.
+pub fn day_to_unix(day: &str) -> Option<i64> {
+    let mut parts = day.split('-');
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || y.len() != 4 || m.len() != 2 || d.len() != 2 {
+        return None;
+    }
+    let (y, m, d): (i64, i64, i64) = (y.parse().ok()?, m.parse().ok()?, d.parse().ok()?);
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days_in = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    if !(2000..=2200).contains(&y)
+        || !(1..=12).contains(&m)
+        || d < 1
+        || d > days_in[(m - 1) as usize]
+    {
+        return None;
+    }
+    // Tage seit 1970-01-01 (Howard Hinnant, days_from_civil).
+    let yy = if m <= 2 { y - 1 } else { y };
+    let era = yy.div_euclid(400);
+    let yoe = yy.rem_euclid(400);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some((era * 146097 + doe - 719468) * 86400)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +388,31 @@ mod tests {
         assert_eq!(german_date(951_782_400), "29.02.2000");
         assert_eq!(german_date(1_798_502_400), "29.12.2026");
         assert_eq!(german_date(1_798_588_799), "29.12.2026");
+        assert_eq!(day_to_unix("2026-12-29"), Some(1_798_502_400));
+        assert_eq!(day_to_unix("2000-02-29"), Some(951_782_400));
+        for bad in ["2026-02-29", "2026-13-01", "26-1-1", "2026-12-29T00", ""] {
+            assert_eq!(day_to_unix(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn pfade() {
+        let mut dict = Dictionary::new();
+        insert_path(&mut dict, "A.B", "x".into());
+        insert_path(&mut dict, "A.C", 1.into());
+        insert_path(&mut dict, "L.0.Name", "n".into());
+        insert_path(&mut dict, "L.0.Port", 2.into());
+        let a = dict["A"].as_dictionary().unwrap();
+        assert_eq!(
+            (a["B"].as_string(), a["C"].as_signed_integer()),
+            (Some("x"), Some(1))
+        );
+        let list = dict["L"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        let item = list[0].as_dictionary().unwrap();
+        assert_eq!(
+            (item["Name"].as_string(), item["Port"].as_signed_integer()),
+            (Some("n"), Some(2))
+        );
     }
 }

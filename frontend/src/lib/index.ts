@@ -19,7 +19,10 @@ export type FieldInput =
 	| { type: 'bool' }
 	| { type: 'select'; options: [value: string, label: string][] }
 	| { type: 'secret'; min: number; max: number }
-	| { type: 'file'; format: string; accept: string; max_bytes: number; secret: boolean };
+	| { type: 'file'; format: string; accept: string; max_bytes: number; secret: boolean }
+	| { type: 'list'; format: string; max_items: number }
+	/** Verweis auf einen anderen Inhalt desselben Profils, gespeichert als dessen UUID. */
+	| { type: 'ref'; kinds: string[] };
 
 export interface FieldSpec {
 	key: string;
@@ -32,11 +35,14 @@ export interface FieldSpec {
 	default: string | number | boolean | null;
 	/** Nur sichtbar, wenn das genannte Feld einen der Werte hat. */
 	show_if: [field: string, values: string[]] | null;
+	multiline: boolean;
 }
 
 export interface KindSpec {
 	id: string;
 	label: string;
+	/** Gruppe in der Auswahl der Arten. */
+	category: string;
 	notice: string | null;
 	summary: string;
 	fields: FieldSpec[];
@@ -50,9 +56,10 @@ export interface StoredFile {
 
 export interface Payload {
 	id: number;
+	uuid: string;
 	kind: string;
 	title: string;
-	fields: Record<string, string | number | boolean | StoredFile>;
+	fields: Record<string, string | number | boolean | string[] | StoredFile>;
 	/** Namen der gespeicherten Geheimnisse; die Werte gibt der Dienst nicht heraus. */
 	secrets: string[];
 }
@@ -75,6 +82,9 @@ export interface ProfileSummary {
 	name: string;
 	description: string;
 	organization: string;
+	/** JJJJ-MM-TT; an diesem Tag entfernt das Gerät das Profil von selbst. */
+	removal_date: string | null;
+	consent_text: string;
 	identifier: string;
 	draft_dirty: boolean;
 	archived: boolean;

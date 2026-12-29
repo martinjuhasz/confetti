@@ -13,6 +13,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+mod more;
+
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
@@ -33,6 +35,22 @@ pub enum FileFormat {
     Certificate,
     Pkcs12,
     Png,
+    /// TrueType oder OpenType.
+    Font,
+}
+
+/// Wie ein Wert im Profil steht, wenn er nicht eins zu eins übernommen wird.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Encode {
+    Plain,
+    /// Ja/Nein als 1/0, eine Auswahl als Zahl.
+    Int,
+    /// Text als Binärdaten.
+    Data,
+    /// Einzelwert als Liste mit einem Eintrag.
+    Array,
+    /// Auswahl als Liste mit einer Zahl.
+    IntArray,
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -64,6 +82,15 @@ pub enum Input {
         /// Der Inhalt ist geheim (zum Beispiel ein privater Schlüssel).
         secret: bool,
     },
+    /// Mehrere Texte, im Formular einer je Zeile.
+    List {
+        format: Format,
+        max_items: usize,
+    },
+    /// Verweis auf einen anderen Inhalt desselben Profils (gespeichert wird dessen UUID).
+    Ref {
+        kinds: &'static [&'static str],
+    },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -78,9 +105,15 @@ pub struct Field {
     pub default: Option<Value>,
     /// Nur sichtbar und wirksam, wenn das genannte Feld einen der Werte hat.
     pub show_if: Option<(&'static str, &'static [&'static str])>,
-    /// Schlüssel im Profil. Ohne Schlüssel setzt `render` den Wert gesondert um.
+    /// Mehrzeilige Eingabe.
+    pub multiline: bool,
+    /// Schlüssel im Profil, mit Punkten für verschachtelte Wörterbücher (`IKEv2.RemoteAddress`);
+    /// `0` steht für den einzigen Eintrag einer Liste (`APNs.0.Name`).
+    /// Ohne Schlüssel setzt `render` den Wert gesondert um.
     #[serde(skip)]
     pub plist: Option<&'static str>,
+    #[serde(skip)]
+    pub encode: Encode,
 }
 
 impl Field {
@@ -94,8 +127,38 @@ impl Field {
             required: false,
             default: None,
             show_if: None,
+            multiline: false,
             plist: None,
+            encode: Encode::Plain,
         }
+    }
+    fn number(key: &'static str, label: &'static str, min: i64, max: i64) -> Self {
+        Self::new(key, label, Input::Number { min, max })
+    }
+    fn list(key: &'static str, label: &'static str, format: Format) -> Self {
+        Self::new(
+            key,
+            label,
+            Input::List {
+                format,
+                max_items: 50,
+            },
+        )
+    }
+    fn reference(key: &'static str, label: &'static str, kinds: &'static [&'static str]) -> Self {
+        Self::new(key, label, Input::Ref { kinds })
+    }
+    /// Ja/Nein, das im Profil als 1 oder 0 steht.
+    fn flag(key: &'static str, label: &'static str, default: bool) -> Self {
+        Self::bool(key, label, default).encode(Encode::Int)
+    }
+    fn encode(mut self, encode: Encode) -> Self {
+        self.encode = encode;
+        self
+    }
+    fn multiline(mut self) -> Self {
+        self.multiline = true;
+        self
     }
     fn text(key: &'static str, label: &'static str) -> Self {
         Self::formatted(key, label, Format::Plain)
@@ -150,12 +213,17 @@ impl Field {
 pub struct Kind {
     pub id: &'static str,
     pub label: &'static str,
+    /// Gruppe in der Auswahl der Arten.
+    pub category: &'static str,
     /// Hinweis über dem Formular, zum Beispiel zu Grenzen am Gerät.
     pub notice: Option<&'static str>,
     /// Feld, dessen Wert den Payload in Listen und am Gerät benennt.
     pub summary: &'static str,
     #[serde(skip)]
     payload_type: &'static str,
+    /// Feste Schlüssel der Art, Pfade wie bei `Field::plist`.
+    #[serde(skip)]
+    pub fixed: Vec<(&'static str, Value)>,
     pub fields: Vec<Field>,
 }
 
@@ -191,7 +259,13 @@ impl Kind {
         let Some((other, values)) = field.show_if else {
             return true;
         };
-        let current = match fields.get(other) {
+        // Fehlt der Wert (etwa bei einem älteren Stand), gilt die Voreinstellung des Feldes.
+        let fallback = self
+            .fields
+            .iter()
+            .find(|f| f.key == other)
+            .and_then(|f| f.default.as_ref());
+        let current = match fields.get(other).or(fallback) {
             Some(Value::String(s)) => s.clone(),
             Some(Value::Bool(b)) => b.to_string(),
             _ => String::new(),
@@ -223,6 +297,8 @@ fn dav(
     Kind {
         id,
         label,
+        category: "Konten",
+        fixed: vec![],
         notice: None,
         summary: "description",
         payload_type,
@@ -251,6 +327,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
     vec![
         Kind {
             id: "mail",
+            category: "Konten",
+            fixed: vec![],
             label: "Mail-Konto",
             notice: None,
             summary: "description",
@@ -323,6 +401,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         ),
         Kind {
             id: "subscribed_calendar",
+            category: "Konten",
+            fixed: vec![],
             label: "Kalender-Abo",
             notice: None,
             summary: "description",
@@ -339,10 +419,12 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         },
         Kind {
             id: "wifi",
+            category: "Netz",
+            fixed: vec![],
             label: "WLAN",
             notice: Some(
-                "Für Netze mit einem gemeinsamen Passwort. Firmen-WLAN mit Anmeldung je Nutzer \
-                 (802.1X) wird noch nicht unterstützt.",
+                "Für Netze mit einem gemeinsamen Passwort. Für Firmen-WLAN mit Anmeldung je Nutzer \
+                 gibt es die Art „WLAN mit Anmeldung (802.1X)“.",
             ),
             summary: "ssid",
             payload_type: "com.apple.wifi.managed",
@@ -387,6 +469,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         },
         Kind {
             id: "certificate",
+            category: "Zertifikate",
+            fixed: vec![],
             label: "Zertifikat",
             notice: Some(
                 "Bei einem von Hand installierten Profil muss man einem Stammzertifikat am Gerät \
@@ -424,6 +508,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         },
         Kind {
             id: "identity",
+            category: "Zertifikate",
+            fixed: vec![],
             label: "Identität (Zertifikat mit Schlüssel)",
             notice: None,
             summary: "content",
@@ -448,6 +534,8 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         },
         Kind {
             id: "web_clip",
+            category: "Gerät",
+            fixed: vec![],
             label: "Web-Clip",
             notice: None,
             summary: "label",
@@ -484,6 +572,9 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
             ],
         },
     ]
+    .into_iter()
+    .chain(more::kinds())
+    .collect()
 });
 
 pub fn kinds() -> &'static [Kind] {
@@ -521,11 +612,14 @@ pub struct Checked {
 /// Prüft und bereinigt die Eingabe. `secrets` enthält je Feld den neuen Wert, `null` zum Löschen
 /// oder gar nichts, um das gespeicherte Geheimnis zu behalten. `stored` nennt die Geheimnisse,
 /// die es schon gibt.
+///
+/// `others` nennt die übrigen Inhalte des Profils als (UUID, Art); darauf dürfen Verweise zeigen.
 pub fn check(
     kind: &Kind,
     fields: &Map<String, Value>,
     secrets: &Map<String, Value>,
     stored: &HashSet<String>,
+    others: &[(String, String)],
 ) -> Result<Checked, Vec<FieldError>> {
     let mut out = Checked::default();
     let mut errors = Vec::new();
@@ -545,6 +639,24 @@ pub fn check(
         let given = fields.get(field.key).filter(|v| !v.is_null());
         let result = match field.input {
             Input::Text { format, max } => check_text(field, given, format, max).map(|v| (v, None)),
+            Input::List { format, max_items } => {
+                check_list(field, given, format, max_items).map(|v| (v, None))
+            }
+            Input::Ref { kinds } => match given {
+                None => Ok((None, None)),
+                Some(Value::String(s)) if s.is_empty() => Ok((None, None)),
+                Some(Value::String(s))
+                    if others
+                        .iter()
+                        .any(|(uuid, kind)| uuid == s && kinds.contains(&kind.as_str())) =>
+                {
+                    Ok((Some(json!(s)), None))
+                }
+                Some(_) => Err(error(
+                    field,
+                    "Der gewählte Inhalt gehört nicht mehr zu diesem Profil.",
+                )),
+            },
             Input::Number { min, max } => check_number(field, given, min, max).map(|v| (v, None)),
             Input::Bool => match given {
                 None => Ok((field.default.clone(), None)),
@@ -697,6 +809,32 @@ fn check_text(
     }
 }
 
+fn check_list(
+    field: &Field,
+    given: Option<&Value>,
+    format: Format,
+    max_items: usize,
+) -> Result<Option<Value>, FieldError> {
+    let items: Vec<Value> = match given {
+        None => return Ok(None),
+        Some(Value::Array(items)) => items.clone(),
+        Some(Value::String(text)) => text.lines().map(|l| json!(l)).collect(),
+        Some(_) => return Err(error(field, "Liste erwartet.")),
+    };
+    let mut out = Vec::new();
+    for item in &items {
+        if let Some(value) = check_text(field, Some(item), format, 253)?
+            && !out.contains(&value)
+        {
+            out.push(value);
+        }
+    }
+    if out.len() > max_items {
+        return Err(error(field, format!("Höchstens {max_items} Einträge.")));
+    }
+    Ok((!out.is_empty()).then_some(Value::Array(out)))
+}
+
 fn check_number(
     field: &Field,
     given: Option<&Value>,
@@ -759,12 +897,16 @@ fn check_file(
         }
         FileFormat::Pkcs12 => bytes.first() == Some(&0x30),
         FileFormat::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        FileFormat::Font => [&b"\x00\x01\x00\x00"[..], b"OTTO", b"true", b"ttcf"]
+            .iter()
+            .any(|magic| bytes.starts_with(magic)),
     };
     if !ok {
         let expected = match format {
             FileFormat::Certificate => "Kein Zertifikat im DER- oder PEM-Format.",
             FileFormat::Pkcs12 => "Keine PKCS#12-Datei.",
             FileFormat::Png => "Kein PNG-Bild.",
+            FileFormat::Font => "Keine Schrift im Format TrueType oder OpenType.",
         };
         return Err(error(field, expected));
     }
@@ -789,6 +931,16 @@ mod tests {
 
     fn obj(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    /// Die meisten Prüfungen brauchen keine Verweise auf andere Inhalte.
+    fn check(
+        kind: &Kind,
+        fields: &Map<String, Value>,
+        secrets: &Map<String, Value>,
+        stored: &HashSet<String>,
+    ) -> Result<Checked, Vec<FieldError>> {
+        super::check(kind, fields, secrets, stored, &[])
     }
 
     fn fields_of(errors: Vec<FieldError>) -> Vec<String> {
@@ -819,7 +971,80 @@ mod tests {
                 }
             }
             assert!(keys.contains(kind.summary), "{}: Titel-Feld fehlt", kind.id);
+            let mut paths = HashSet::new();
+            for field in &kind.fields {
+                if let Some(path) = field.plist {
+                    assert!(paths.insert(path), "{}: Schlüssel {path} doppelt", kind.id);
+                }
+                if let Input::Ref { kinds } = field.input {
+                    for target in kinds {
+                        assert!(
+                            super::kind(target).is_some(),
+                            "{}: Art {target} fehlt",
+                            kind.id
+                        );
+                    }
+                }
+            }
+            for (path, _) in &kind.fixed {
+                assert!(
+                    paths.insert(path),
+                    "{}: fester Schlüssel {path} doppelt",
+                    kind.id
+                );
+            }
+            assert!(!kind.category.is_empty());
         }
+    }
+
+    #[test]
+    fn listen_und_verweise() {
+        let dns = kind("dns").unwrap();
+        let ok = check(
+            dns,
+            &obj(json!({ "protocol": "TLS", "server_name": "dns.example.org", "server_url": "wirkt nicht",
+                         "addresses": " 192.0.2.1 \n\n192.0.2.1\n2001:db8::1 ", "match_domains": [] })),
+            &Map::new(),
+            &HashSet::new(),
+        )
+        .unwrap();
+        // Text mit Zeilen wird zur Liste, ohne Leerzeilen und Dubletten; eine leere Liste entfällt.
+        assert_eq!(ok.fields["addresses"], json!(["192.0.2.1", "2001:db8::1"]));
+        assert!(!ok.fields.contains_key("match_domains"));
+        assert!(!ok.fields.contains_key("server_url"));
+        let bad = check(
+            dns,
+            &obj(json!({ "protocol": "TLS", "addresses": ["kein host!"] })),
+            &Map::new(),
+            &HashSet::new(),
+        )
+        .unwrap_err();
+        assert_eq!(fields_of(bad), ["server_name", "addresses"]);
+
+        let vpn = kind("vpn_ikev2").unwrap();
+        let base = json!({ "name": "Büro", "server": "vpn.example.org", "remote_id": "vpn.example.org",
+                           "local_id": "erika", "auth": "Certificate", "identity": "U-1" });
+        let others = [
+            ("U-1".to_owned(), "identity".to_owned()),
+            ("U-2".to_owned(), "certificate".to_owned()),
+        ];
+        let ok = super::check(
+            vpn,
+            &obj(base.clone()),
+            &Map::new(),
+            &HashSet::new(),
+            &others,
+        )
+        .unwrap();
+        assert_eq!(ok.fields["identity"], "U-1");
+        // Ein Verweis auf die falsche Art oder ins Leere zählt nicht; als Pflichtfeld fehlt er dann.
+        let mut wrong = obj(base);
+        wrong.insert("identity".into(), json!("U-2"));
+        let errors = super::check(vpn, &wrong, &Map::new(), &HashSet::new(), &others).unwrap_err();
+        assert_eq!(fields_of(errors), ["identity"]);
+        wrong.remove("identity");
+        let errors = super::check(vpn, &wrong, &Map::new(), &HashSet::new(), &others).unwrap_err();
+        assert_eq!(fields_of(errors), ["identity"]);
     }
 
     #[test]

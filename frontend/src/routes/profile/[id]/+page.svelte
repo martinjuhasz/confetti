@@ -11,6 +11,8 @@
 	const profile = $derived(data.profile);
 	const base = $derived(`/profiles/${profile?.id}`);
 	const kindOf = (id: string) => data.kinds.find((k) => k.id === id);
+	/** Arten nach Gruppe, in der Reihenfolge ihres ersten Auftretens. */
+	const categories = $derived([...Map.groupBy(data.kinds, (k) => k.category)]);
 
 	let notice = $state('');
 	let failure = $state('');
@@ -32,7 +34,9 @@
 	const meta = () => ({
 		name: profile?.name ?? '',
 		description: profile?.description ?? '',
-		organization: profile?.organization ?? ''
+		organization: profile?.organization ?? '',
+		removal_date: profile?.removal_date ?? '',
+		consent_text: profile?.consent_text ?? ''
 	});
 	let form = $state(meta());
 	// Beim Wechsel auf ein anderes Profil (zum Beispiel nach dem Duplizieren) die Eingaben neu füllen.
@@ -47,6 +51,7 @@
 			preview = null;
 		});
 	});
+	const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 	const metaChanged = $derived(JSON.stringify(form) !== JSON.stringify(meta()));
 	const saveMeta = (event: SubmitEvent) => {
 		event.preventDefault();
@@ -165,7 +170,7 @@
 					</div>
 					{#if editing === payload.id && kind}
 						<div class="editor">
-							<PayloadForm {kind} {payload} onsave={(body) => savePayload(body, payload.id)} oncancel={() => (editing = null)} />
+							<PayloadForm {kind} {payload} siblings={profile.payloads} onsave={(body) => savePayload(body, payload.id)} oncancel={() => (editing = null)} />
 						</div>
 					{/if}
 				</li>
@@ -178,7 +183,7 @@
 				<div class="editor">
 					<h3 class="plain">{kind.label} hinzufügen</h3>
 					{#key adding}
-						<PayloadForm {kind} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
+						<PayloadForm {kind} siblings={profile.payloads} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
 					{/key}
 				</div>
 			{/if}
@@ -186,7 +191,11 @@
 			<div class="row add">
 				<label for="new-kind">Hinzufügen:</label>
 				<select id="new-kind" bind:value={newKind}>
-					{#each data.kinds as kind (kind.id)}<option value={kind.id}>{kind.label}</option>{/each}
+					{#each categories as [category, kinds] (category)}
+						<optgroup label={category}>
+							{#each kinds as kind (kind.id)}<option value={kind.id}>{kind.label}</option>{/each}
+						</optgroup>
+					{/each}
 				</select>
 				<button onclick={() => ((adding = newKind), (editing = null))}>Weiter</button>
 			</div>
@@ -258,6 +267,16 @@
 			<label class="field">
 				<span class="label">Organisation</span>
 				<input type="text" bind:value={form.organization} maxlength="100" />
+			</label>
+			<label class="field">
+				<span class="label">Hinweis vor der Installation</span>
+				<textarea rows="2" bind:value={form.consent_text} maxlength="2000"></textarea>
+				<span class="help">Das Gerät zeigt den Text an und lässt ihn bestätigen, bevor es das Profil installiert.</span>
+			</label>
+			<label class="field">
+				<span class="label">Von selbst entfernen am</span>
+				<input type="date" bind:value={form.removal_date} min={tomorrow} />
+				<span class="help">An diesem Tag löscht das Gerät das Profil samt Konten und Einstellungen. Leer lassen, damit es bleibt.</span>
 			</label>
 			<label class="field">
 				<span class="label">Bezeichner</span>

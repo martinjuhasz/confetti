@@ -154,7 +154,7 @@ Die Übersicht eines Profils zeigt beide Arten von Auslieferung nebeneinander mi
 - Stack `mopo` in `winston-stacks`, während des Aufbaus ohne Webhook und ohne Renovate.
 - **Der Hostname wird vor der ersten Aufnahme festgelegt und bleibt.** Er steht im Aufnahmeprofil; ein Wechsel heißt neu aufnehmen.
 - Voreinstellung nur LAN und WireGuard. Für Weg B bedeutet das: Änderungen kommen an, sobald das Gerät zu Hause oder im VPN ist.
-- OMDM bleibt bis zum Ende von Phase 3 als Vergleich stehen und wird danach abgebaut.
+- OMDM bleibt bis zum Ende von Phase 7 als Vergleich stehen und wird danach abgebaut.
 
 ## 9. Phasen
 
@@ -165,14 +165,20 @@ Die Schätzungen sind meine Einschätzung für konzentrierte Arbeit, keine Messw
 | 0 | Grundgerüst: Repo, Rust-Dienst, Svelte-UI, SQLite, OIDC-Anmeldung, Rollen, Docker-Image | Anmelden und leere Oberfläche | 1 Woche |
 | 1 | Profile: Modell, Versionen, verschlüsselte Geheimnisse, Formulare für Mail, CalDAV, CardDAV, Kalender-Abo, WLAN, Zertifikate, Web-Clip; Erzeugen und Prüfen | Profile pflegen, Datei herunterladen | 1,5 bis 2 Wochen |
 | 2 | Weg A: Links, QR-Code, Anleitungsseite, Leser-Freigaben, Signieren, Protokoll | **Erste nutzbare Fassung**, auf winston ausgerollt | 1 Woche |
-| 3 | Weg B: Beistellcontainer, Push-Zertifikat, Aufnahme mit minimalen Rechten, Geräteliste, Zuweisung, Zustände | Änderungen aus der Ferne | 1,5 bis 2 Wochen |
-| 4 | Breite: Schema-Formulare für weitere Payloads, Import, rohe Payloads, Versionsvergleich | „Alles, was ohne Betreuung geht" | 1 bis 2 Wochen |
-| 5 | Härtung: Sicherung und Wiederherstellung, Warnungen zum Zertifikatsablauf, Webhook und Renovate einschalten | Dauerbetrieb | 0,5 Wochen |
+| 3 | Breite: weitere Profilarten, die ohne MDM und ohne Betreuung gelten (Exchange, LDAP, Google, 802.1X-WLAN, VPN, DNS, APN, Code, Einschränkungen, Schriften, AirPrint); Entfernen zum Datum, Hinweistext bei der Installation | alles, was sich von Hand installieren lässt | 1 bis 1,5 Wochen |
+| 4 | Komfort: Varianten je Person (ein Profil mit Platzhaltern, je Person eigene Werte und eigener Link), Import vorhandener Profile, rohe Payloads, Versionsvergleich | weniger Handarbeit im Alltag | 1,5 bis 2 Wochen |
+| 5 | Signieren (über `openssl` im Image, Zertifikat hinterlegt), Hinweis an Leser bei neuer Version, Übersicht ablaufender Links und Zertifikate | keine Warnung „Nicht signiert“ | 1 Woche |
+| 6 | Härtung: Sicherung und Wiederherstellung, Webhook und Renovate einschalten | Dauerbetrieb | 0,5 Wochen |
+| 7 | Weg B: Beistellcontainer, Push-Zertifikat, Aufnahme mit minimalen Rechten, Geräteliste, Zuweisung, Zustände | Änderungen aus der Ferne | 1,5 bis 2 Wochen |
 
-Zusammen etwa sechs bis achteinhalb Wochen.
+Stand 2026-12-29: Phasen 0 bis 2 sind fertig und laufen auf winston unter `mopo.juhasz.io`; Installation und
+Aktualisierung ohne Dublette sind am iPhone mit einem Web-Clip geprüft.
 
-Die Reihenfolge folgt der Abhängigkeit, nicht der Wichtigkeit: Phase 3 lässt sich erst mit einem Push-Zertifikat am echten Gerät prüfen.
-Phasen 3 und 4 sind voneinander unabhängig und können getauscht werden, falls das Zertifikat auf sich warten lässt.
+Die Reihenfolge wurde am 2026-12-29 geändert: Weg B (MDM) steht am Ende, weil er ein Push-Zertifikat braucht und
+Weg A schon trägt. Die Phasen 3 bis 6 kommen ohne Zertifikat aus.
+
+Nicht umsetzbar ohne Betreuung oder MDM und deshalb nicht in Phase 3: Kennwort zum Entfernen eines Profils,
+Home-Bildschirm-Layout, Inhaltsfilter, App-Installation.
 
 ### Prüfung
 
@@ -184,19 +190,19 @@ Phasen 3 und 4 sind voneinander unabhängig und können getauscht werden, falls 
 
 | Risiko | Folge | Umgang |
 |---|---|---|
-| Kein Push-Zertifikat zu bekommen (mdmcert.download war am 2026-12-28 nicht erreichbar; dessen Bedingungen schließen private Nutzung aus) | Weg B entfällt | Weg A ist vollwertig; Phase 3 erst beginnen, wenn das Zertifikat vorliegt |
+| Kein Push-Zertifikat zu bekommen (mdmcert.download war am 2026-12-28 nicht erreichbar; dessen Bedingungen schließen private Nutzung aus) | Weg B entfällt | Weg A ist vollwertig; Phase 7 erst beginnen, wenn das Zertifikat vorliegt |
 | Zertifikat läuft ab oder Apple-ID geht verloren | alle Geräte neu aufnehmen | Warnung im Portal, eigene Apple-ID nur für diesen Zweck |
 | Apple erschwert die manuelle Installation weiter | Weg A wird umständlicher | Anleitungsseite aktuell halten; Weg B als Ausgleich |
 | iOS 27 kündigt Payloads ab | einzelne Formulare veralten | Kennzeichnung aus dem Schema, kein Aufwand in abgekündigte Typen |
 | Signieren mit dem Zertifikat des Hostnamens ist hinter Traefik umständlich | Profile erscheinen als „nicht signiert" | zunächst unsigniert starten, Signatur in Phase 2 klären |
-| Schema-Formulare passen nicht zur gewählten SvelteKit-Version (ungeprüft) | Mehraufwand in Phase 4 | in Phase 0 kurz ausprobieren, notfalls eigene schlanke Formularerzeugung |
+| Schema-Formulare passen nicht zur gewählten SvelteKit-Version (ungeprüft) | Mehraufwand in Phase 3 | in Phase 0 kurz ausprobieren, notfalls eigene schlanke Formularerzeugung |
 
 Noch nicht belegt und beim Bau zu prüfen: der genaue Wert der minimalen Zugriffsrechte im Aufnahmeprofil und das Verhalten des Geräts, wenn der Server beim Push nicht erreichbar ist.
 
 ## 11. Offene Entscheidungen
 
-1. **Hostname**, zum Beispiel `mopo.juhasz.io`. Muss vor Phase 3 feststehen.
-2. **Push-Zertifikat:** auf mdmcert.download warten oder Developer-Account. Blockiert nur Phase 3.
+1. **Hostname:** entschieden, `mopo.juhasz.io`.
+2. **Push-Zertifikat:** auf mdmcert.download warten oder Developer-Account. Blockiert nur Phase 7.
 3. **Signatur der Profile:** Stand Phase 2 unsigniert. Ein Versuch mit der Rust-Crate `cms` scheiterte daran, dass sie
    noch auf der älteren Generation der Krypto-Bibliotheken aufsetzt als der Rest des Projekts. Wege, falls die Warnung
    „Nicht signiert“ stört: `openssl` einbinden (C-Abhängigkeit im Image) oder auf eine passende `cms`-Version warten.

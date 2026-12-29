@@ -5,17 +5,21 @@
 		kind: KindSpec;
 		/** Vorhandener Payload beim Bearbeiten; fehlt beim Anlegen. */
 		payload?: Payload;
+		/** Alle Inhalte des Profils; daraus wählt ein Verweis (zum Beispiel ein WLAN sein Zertifikat). */
+		siblings?: Payload[];
 		onsave: (body: PayloadBody) => Promise<void>;
 		oncancel: () => void;
 	}
-	let { kind, payload, onsave, oncancel }: Props = $props();
+	let { kind, payload, siblings = [], onsave, oncancel }: Props = $props();
 
 	type Values = Record<string, string | number | boolean | StoredFile | null | undefined>;
 
 	function initialValues(): Values {
 		const values: Values = {};
 		for (const field of kind.fields) {
-			values[field.key] = payload ? payload.fields[field.key] : (field.default ?? undefined);
+			const value = payload ? payload.fields[field.key] : (field.default ?? undefined);
+			// Listen stehen im Formular als Text, ein Eintrag je Zeile.
+			values[field.key] = Array.isArray(value) ? value.join('\n') : field.input.type === 'ref' ? (value ?? '') : value;
 		}
 		return values;
 	}
@@ -64,7 +68,12 @@
 				if (type === 'file' && values[field.key]) body.fields[field.key] = values[field.key];
 			} else {
 				const value = values[field.key];
-				body.fields[field.key] = value === '' || value === undefined ? null : value;
+				if (type === 'list') {
+					body.fields[field.key] = String(value ?? '')
+						.split('\n')
+						.map((line) => line.trim())
+						.filter(Boolean);
+				} else body.fields[field.key] = value === '' || value === undefined ? null : value;
 			}
 		}
 		saving = true;
@@ -81,6 +90,8 @@
 			saving = false;
 		}
 	}
+
+	const candidates = (kinds: string[]) => siblings.filter((p) => kinds.includes(p.kind) && p.id !== payload?.id);
 
 	const fileSize = (file: StoredFile) => (file.data ? `${Math.ceil((file.data.length * 3) / 4 / 1024)} kB` : '');
 </script>
@@ -108,6 +119,27 @@
 						</select>
 					{:else if input.type === 'number'}
 						<input {id} type="number" min={input.min} max={input.max} bind:value={values[field.key]} aria-invalid={invalid} />
+					{:else if input.type === 'ref'}
+						{const options = $derived(candidates(input.kinds))}
+						<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
+							<option value="">{options.length ? 'Keins' : 'Keins vorhanden'}</option>
+							{#each options as option (option.uuid)}<option value={option.uuid}>{option.title}</option>{/each}
+						</select>
+					{:else if input.type === 'list'}
+						<textarea {id} rows="3" autocapitalize="none" spellcheck="false" bind:value={values[field.key]} aria-invalid={invalid}></textarea>
+					{:else if input.type === 'secret' && field.multiline}
+						<textarea
+							{id}
+							rows="8"
+							class="mono"
+							autocomplete="off"
+							autocapitalize="none"
+							spellcheck="false"
+							bind:value={secrets[field.key] as string}
+							disabled={remove[field.key]}
+							placeholder={stored(field.key) ? 'gespeichert – leer lassen, um es zu behalten' : ''}
+							aria-invalid={invalid}
+						></textarea>
 					{:else if input.type === 'secret'}
 						<input
 							{id}
@@ -150,7 +182,7 @@
 				{#if input.type === 'secret' && stored(field.key)}
 					<label class="check">
 						<input type="checkbox" bind:checked={remove[field.key]} />
-						<span>Gespeichertes Passwort entfernen</span>
+						<span>{field.multiline ? 'Gespeicherten Inhalt entfernen' : 'Gespeichertes Passwort entfernen'}</span>
 					</label>
 				{/if}
 			{/if}
@@ -172,6 +204,10 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
+	}
+	.mono {
+		font-family: ui-monospace, monospace;
+		font-size: 0.85rem;
 	}
 	.file img {
 		border-radius: 6px;

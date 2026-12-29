@@ -1,12 +1,12 @@
 # Mopo
 
 Portal für iOS-Konfigurationsprofile: Profile pflegen und per Link oder per MDM auf iPhone und iPad bringen.
-Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 2 (Profile pflegen und veröffentlichen, Auslieferung per Link oder an angemeldete Leser, Protokoll).
+Ziel, Umfang und Phasen stehen in [PLAN.md](PLAN.md). Stand: Phase 3 (Profile pflegen und veröffentlichen, Auslieferung per Link oder an angemeldete Leser, Protokoll, 22 Profilarten).
 
 ## Aufbau
 
 - `src/`: Rust-Dienst (axum, SQLite über sqlx). Liefert die JSON-Schnittstelle unter `/api`, die Anmeldung unter `/auth` und die eingebettete Oberfläche.
-  - `payloads.rs`: die Payload-Arten als Feldlisten. Daraus entstehen Formular, Prüfung und die Schlüssel im Profil.
+  - `payloads.rs` und `payloads/more.rs`: die Payload-Arten als Feldlisten. Daraus entstehen Formular, Prüfung und die Schlüssel im Profil.
   - `render.rs`: erzeugt die `.mobileconfig`. `profiles.rs`: Ablage und Schnittstelle. `crypto.rs`: Verschlüsselung.
   - `delivery.rs`: Download-Links, Anleitungsseite, Abruf durch Leser, Freigaben. `audit.rs`: Protokoll.
 - `migrations/`: Datenbankschema, wird beim Start angewendet.
@@ -22,8 +22,14 @@ Anmeldung nur über OpenID Connect (Authorization Code mit PKCE). Wer in der Gru
 
 - Bearbeitet wird der Entwurf eines Profils. „Veröffentlichen“ erzeugt die nächste, unveränderliche Version;
   nur Versionen lassen sich laden. Bezeichner und UUIDs bleiben gleich, damit eine neue Version am Gerät die alte ersetzt.
-- Unterstützte Arten: Mail, CalDAV, CardDAV, Kalender-Abo, WLAN (mit gemeinsamem Passwort), Zertifikat,
-  Identität (PKCS#12), Web-Clip. Die Schlüsselnamen folgen Apples Schema (`apple/device-management`).
+- Unterstützte Arten, alle ohne MDM und ohne Betreuung installierbar:
+  - Konten: Mail, CalDAV, CardDAV, Kalender-Abo, Exchange, LDAP, Google.
+  - Netz: WLAN (gemeinsames Passwort oder 802.1X), VPN (IKEv2, IPsec, L2TP, WireGuard), verschlüsseltes DNS, Mobilfunk-APN.
+  - Zertifikate: Zertifikat, Identität (PKCS#12). WLAN und VPN verweisen darauf; beim Duplizieren ziehen die Verweise mit.
+  - Gerät: Web-Clip, Code-Richtlinie, Einschränkungen (der unbetreut gültige Teil), Schrift, AirPrint-Drucker.
+  Die Schlüsselnamen folgen Apples Schema (`apple/device-management`, Stand Dezember 2026).
+- Am Profil selbst: Hinweistext vor der Installation (`ConsentText`) und ein Tag, an dem das Gerät das Profil
+  von selbst entfernt (`RemovalDate`).
 - Passwörter und geheime Dateien liegen mit XChaCha20-Poly1305 verschlüsselt in der Datenbank, ebenso die fertige
   Datei jeder Version. Die Schnittstelle gibt sie nie aus; sie stehen nur in der geladenen `.mobileconfig`.
 - Der Schlüssel kommt aus `MOPO_MASTER_KEY`. Ohne ihn sind die gespeicherten Passwörter verloren; er gehört
@@ -77,7 +83,7 @@ Für Arbeit an der Oberfläche mit automatischem Neuladen zusätzlich `pnpm dev`
 
 ## Prüfen
 
-`tests/golden/alle-arten.mobileconfig` ist der Sollstand eines Profils mit allen Arten. Nach einer gewollten Änderung
+`tests/golden/alle-arten.mobileconfig` und `tests/golden/neue-arten.mobileconfig` sind die Sollstände zweier Profile, die zusammen alle Arten enthalten. Nach einer gewollten Änderung
 an der Erzeugung: `MOPO_UPDATE_GOLDEN=1 cargo test sollstand`, die Datei durchsehen und mit `plutil -lint` prüfen.
 
 ```bash

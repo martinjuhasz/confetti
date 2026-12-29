@@ -58,6 +58,10 @@ pub struct ProfileSummary {
     pub name: String,
     pub description: String,
     pub organization: String,
+    /// Tag (JJJJ-MM-TT), an dem das Gerät das Profil von selbst entfernt.
+    pub removal_date: Option<String>,
+    /// Text, den das Gerät vor der Installation anzeigt.
+    pub consent_text: String,
     pub identifier: String,
     /// Der Entwurf weicht vom zuletzt veröffentlichten Stand ab.
     pub draft_dirty: bool,
@@ -71,6 +75,8 @@ pub struct ProfileSummary {
 #[derive(Debug, Serialize)]
 pub struct PayloadOut {
     pub id: i64,
+    /// Darauf zeigen Verweise anderer Inhalte, zum Beispiel ein VPN auf sein Zertifikat.
+    pub uuid: String,
     pub kind: String,
     pub title: String,
     pub fields: Map<String, Value>,
@@ -106,6 +112,8 @@ type SummaryRow = (
     i64,
     Option<i64>,
     Option<i64>,
+    Option<String>,
+    String,
 );
 
 const SUMMARY_SQL: &str =
@@ -113,7 +121,8 @@ const SUMMARY_SQL: &str =
             p.archived_at, p.updated_at,
             (SELECT COUNT(*) FROM payloads x WHERE x.profile_id = p.id),
             (SELECT MAX(number) FROM profile_versions v WHERE v.profile_id = p.id),
-            (SELECT MAX(published_at) FROM profile_versions v WHERE v.profile_id = p.id)
+            (SELECT MAX(published_at) FROM profile_versions v WHERE v.profile_id = p.id),
+            p.removal_date, p.consent_text
      FROM profiles p";
 
 fn summary(row: SummaryRow) -> ProfileSummary {
@@ -129,23 +138,38 @@ fn summary(row: SummaryRow) -> ProfileSummary {
         payload_count: row.8,
         latest_version: row.9,
         published_at: row.10,
+        removal_date: row.11,
+        consent_text: row.12,
     }
 }
 
 // ---------------------------------------------------------------- Ablage
+
+/// Name, Beschreibung, Organisation, Bezeichner, UUID, Datum zum Entfernen, Hinweistext.
+type DraftRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+);
 
 /// Der Entwurf eines Profils: Stand ohne Geheimnisse, dazu die Zeilen-IDs der Payloads in derselben Reihenfolge.
 async fn load_draft(
     conn: &mut SqliteConnection,
     id: i64,
 ) -> Result<(Snapshot, Vec<i64>), ApiError> {
-    let profile: Option<(String, String, String, String, String)> = sqlx::query_as(
-        "SELECT name, description, organization, identifier, uuid FROM profiles WHERE id = ?",
+    let profile: Option<DraftRow> = sqlx::query_as(
+        "SELECT name, description, organization, identifier, uuid, removal_date, consent_text
+         FROM profiles WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    let (name, description, organization, identifier, uuid) = profile.ok_or(ApiError::NotFound)?;
+    let (name, description, organization, identifier, uuid, removal_date, consent_text) =
+        profile.ok_or(ApiError::NotFound)?;
 
     let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
         "SELECT id, kind, uuid, fields FROM payloads WHERE profile_id = ? ORDER BY position, id",
@@ -183,6 +207,8 @@ async fn load_draft(
             organization,
             identifier,
             uuid,
+            removal_date,
+            consent_text,
             payloads,
         },
         ids,
@@ -274,6 +300,7 @@ async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiErr
         .zip(ids)
         .map(|(p, id)| PayloadOut {
             id,
+            uuid: p.uuid,
             title: payloads::kind(&p.kind)
                 .map(|k| k.title(&p.fields))
                 .unwrap_or_else(|| p.kind.clone()),
@@ -330,6 +357,10 @@ struct ProfileInput {
     description: String,
     #[serde(default)]
     organization: String,
+    #[serde(default)]
+    removal_date: Option<String>,
+    #[serde(default)]
+    consent_text: String,
 }
 
 impl ProfileInput {
@@ -338,6 +369,11 @@ impl ProfileInput {
             name: self.name.trim().to_owned(),
             description: self.description.trim().to_owned(),
             organization: self.organization.trim().to_owned(),
+            removal_date: self
+                .removal_date
+                .map(|d| d.trim().to_owned())
+                .filter(|d| !d.is_empty()),
+            consent_text: self.consent_text.trim().to_owned(),
         };
         let mut errors = Vec::new();
         let mut problem = |field: &str, message: &str| {
@@ -356,6 +392,18 @@ impl ProfileInput {
         }
         if clean.organization.chars().count() > 100 {
             problem("organization", "Höchstens 100 Zeichen.");
+        }
+        if clean.consent_text.chars().count() > 2000 {
+            problem("consent_text", "Höchstens 2000 Zeichen.");
+        }
+        if let Some(date) = &clean.removal_date {
+            match render::day_to_unix(date) {
+                None => problem("removal_date", "Datum im Format JJJJ-MM-TT erwartet."),
+                Some(t) if t <= now() => {
+                    problem("removal_date", "Das Datum muss in der Zukunft liegen.")
+                }
+                Some(_) => {}
+            }
         }
         if errors.is_empty() {
             Ok(clean)
@@ -384,12 +432,14 @@ async fn insert_profile(
     let uuid = new_uuid();
     let t = now();
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO profiles (name, description, organization, identifier, uuid, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO profiles (name, description, organization, removal_date, consent_text, identifier, uuid, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&input.name)
     .bind(&input.description)
     .bind(&input.organization)
+    .bind(&input.removal_date)
+    .bind(&input.consent_text)
     .bind(new_identifier(state, &uuid))
     .bind(&uuid)
     .bind(t)
@@ -434,12 +484,15 @@ async fn update(
 ) -> Result<Json<ProfileDetail>, ApiError> {
     let input = input.checked()?;
     let done = sqlx::query(
-        "UPDATE profiles SET name = ?, description = ?, organization = ?, draft_dirty = 1, updated_at = ?
+        "UPDATE profiles SET name = ?, description = ?, organization = ?, removal_date = ?, consent_text = ?,
+                draft_dirty = 1, updated_at = ?
          WHERE id = ?",
     )
     .bind(&input.name)
     .bind(&input.description)
     .bind(&input.organization)
+    .bind(&input.removal_date)
+    .bind(&input.consent_text)
     .bind(now())
     .bind(id)
     .execute(&state.db)
@@ -451,7 +504,7 @@ async fn update(
         &state.db,
         &user.name,
         Some((id, &input.name)),
-        "Name, Beschreibung oder Organisation geändert",
+        "Allgemeine Angaben geändert",
     )
     .await;
     Ok(Json(read_detail(&state.db, id).await?))
@@ -548,10 +601,33 @@ async fn duplicate(
             .collect(),
         description: draft.description.clone(),
         organization: draft.organization.clone(),
+        removal_date: draft.removal_date.clone(),
+        consent_text: draft.consent_text.clone(),
     };
     let (new_id, _) = insert_profile(&mut tx, &state, &input).await?;
+    // Die Kopie bekommt eigene UUIDs; Verweise zwischen den Inhalten ziehen mit um.
+    let uuids: HashMap<&str, String> = draft
+        .payloads
+        .iter()
+        .map(|p| (p.uuid.as_str(), new_uuid()))
+        .collect();
     for (position, payload) in draft.payloads.iter().enumerate() {
-        let uuid = new_uuid();
+        let uuid = uuids[payload.uuid.as_str()].clone();
+        let mut fields = payload.fields.clone();
+        if let Some(kind) = payloads::kind(&payload.kind) {
+            for field in &kind.fields {
+                if !matches!(field.input, payloads::Input::Ref { .. }) {
+                    continue;
+                }
+                let target = fields
+                    .get(field.key)
+                    .and_then(Value::as_str)
+                    .and_then(|old| uuids.get(old));
+                if let Some(new) = target {
+                    fields.insert(field.key.to_owned(), Value::String(new.clone()));
+                }
+            }
+        }
         let (payload_id,): (i64,) = sqlx::query_as(
             "INSERT INTO payloads (profile_id, kind, uuid, position, fields) VALUES (?, ?, ?, ?, ?) RETURNING id",
         )
@@ -559,7 +635,7 @@ async fn duplicate(
         .bind(&payload.kind)
         .bind(&uuid)
         .bind(position as i64)
-        .bind(Value::Object(payload.fields.clone()).to_string())
+        .bind(Value::Object(fields).to_string())
         .fetch_one(&mut *tx)
         .await?;
         let copied = payloads::Checked {
@@ -584,6 +660,21 @@ async fn duplicate(
 
 // ---------------------------------------------------------------- Payloads
 
+/// UUID und Art der übrigen Inhalte eines Profils; darauf dürfen Verweise zeigen.
+async fn other_payloads(
+    conn: &mut SqliteConnection,
+    profile_id: i64,
+    except: Option<i64>,
+) -> Result<Vec<(String, String)>, ApiError> {
+    Ok(
+        sqlx::query_as("SELECT uuid, kind FROM payloads WHERE profile_id = ? AND id IS NOT ?")
+            .bind(profile_id)
+            .bind(except)
+            .fetch_all(&mut *conn)
+            .await?,
+    )
+}
+
 #[derive(Debug, Deserialize)]
 struct PayloadInput {
     /// Nur beim Anlegen; die Art eines Payloads ändert sich danach nicht.
@@ -603,10 +694,16 @@ async fn add_payload(
 ) -> Result<(StatusCode, Json<ProfileDetail>), ApiError> {
     let kind = payloads::kind(&input.kind)
         .ok_or_else(|| ApiError::BadRequest("Unbekannte Art.".into()))?;
-    let checked = payloads::check(kind, &input.fields, &input.secrets, &HashSet::new())
-        .map_err(ApiError::Invalid)?;
-
     let mut tx = state.db.begin().await?;
+    let others = other_payloads(&mut tx, id, None).await?;
+    let checked = payloads::check(
+        kind,
+        &input.fields,
+        &input.secrets,
+        &HashSet::new(),
+        &others,
+    )
+    .map_err(ApiError::Invalid)?;
     touch(&mut tx, id).await?;
     let uuid = new_uuid();
     let (payload_id,): (i64,) = sqlx::query_as(
@@ -663,8 +760,9 @@ async fn update_payload(
             .fetch_all(&mut *tx)
             .await?;
     let stored: HashSet<String> = stored.into_iter().map(|(f,)| f).collect();
-    let checked =
-        payloads::check(kind, &input.fields, &input.secrets, &stored).map_err(ApiError::Invalid)?;
+    let others = other_payloads(&mut tx, id, Some(payload_id)).await?;
+    let checked = payloads::check(kind, &input.fields, &input.secrets, &stored, &others)
+        .map_err(ApiError::Invalid)?;
 
     sqlx::query("UPDATE payloads SET fields = ? WHERE id = ?")
         .bind(Value::Object(checked.fields.clone()).to_string())
@@ -788,10 +886,26 @@ async fn publish(
         )));
     }
     // Die Regeln können seit dem Speichern strenger geworden sein; veröffentlicht wird nur, was heute gilt.
+    if draft
+        .removal_date
+        .as_deref()
+        .and_then(render::day_to_unix)
+        .is_some_and(|t| t <= now())
+    {
+        return Err(ApiError::Conflict(
+            "Das Datum zum Entfernen liegt in der Vergangenheit. Bitte unter „Allgemein“ ändern."
+                .into(),
+        ));
+    }
+    let all: Vec<(String, String)> = draft
+        .payloads
+        .iter()
+        .map(|p| (p.uuid.clone(), p.kind.clone()))
+        .collect();
     for payload in &draft.payloads {
         let kind = payloads::kind(&payload.kind).context("gespeicherte Art ist unbekannt")?;
         let stored: HashSet<String> = payload.secrets.iter().cloned().collect();
-        if payloads::check(kind, &payload.fields, &Map::new(), &stored).is_err() {
+        if payloads::check(kind, &payload.fields, &Map::new(), &stored, &all).is_err() {
             return Err(ApiError::Conflict(format!(
                 "„{}“ ist unvollständig. Bitte öffnen und speichern.",
                 kind.title(&payload.fields)
