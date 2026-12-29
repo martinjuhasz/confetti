@@ -1,7 +1,7 @@
 # Roadmap
 
-What exists today is described in the [README](README.md) and the [changelog](CHANGELOG.md). Two things are
-left; neither has a date.
+What exists today is described in the [README](README.md) and the [changelog](CHANGELOG.md). Three things are
+left; none has a date.
 
 ## 1. Signing
 
@@ -16,7 +16,22 @@ Deliver profiles signed, so that iOS shows “Verified” instead of “Not Sign
   renewals. A private CA shows “Not Verified” until it is installed and trusted on every device.
 - Signing protects against tampering in transit and nothing else: passwords remain in clear text in the file.
 
-## 2. Delivery through MDM (optional, far off)
+## 2. macOS
+
+Configuration profiles are the same format on the Mac, and most payload kinds should install there as they
+are. Mopo has been built and tested for iOS and iPadOS only, so the first step is to find out.
+
+- Install existing profiles on a Mac and record per payload kind whether it works: expected for mail, CalDAV,
+  CardDAV, calendar subscription, LDAP, Google, Wi-Fi, VPN (IKEv2, IPsec, L2TP), encrypted DNS, certificates,
+  fonts and AirPrint; unclear for web clips.
+- Mark every kind in the interface as iOS, macOS or both. Cellular (APN) is iOS only; restrictions and the
+  passcode policy apply only in part.
+- Mac variants where the payload differs: Exchange (EWS instead of ActiveSync) and WireGuard (the Mac app has
+  its own identifier).
+- An install page that recognises a Mac and shows its steps: download, open the file, confirm in System
+  Settings.
+
+## 3. Delivery through MDM (optional, far off)
 
 Mopo is built for installing profiles by hand and will stay usable that way. This is an idea for later: push a new version to enrolled devices instead of asking someone to install it again.
 
