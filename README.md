@@ -158,6 +158,9 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
   database, the service refuses to start. Without it the stored secrets are lost.
 - **API tokens** are created in the interface, shown once and stored as hashes. A token may do everything
   its creator may, except manage tokens. Whoever has one can create links and thereby read every password.
+- **Fetching a web clip icon** makes the service request the entered address. Whoever is signed in or has a token
+  can thereby make it contact any address it can reach, including your local network. Certificates are not checked
+  and no credentials are sent; only a newly encoded image comes back, never the content of a page.
 - **Changing requests** from a browser are accepted from the service's own origin only.
 
 ## Automation

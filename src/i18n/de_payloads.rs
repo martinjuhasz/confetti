@@ -116,6 +116,18 @@ pub(super) const DE: &[(&str, &str)] = &[
         "PNG, am besten quadratisch. Ohne Symbol zeigt das Gerät ein weißes Feld.",
     ),
     (
+        "The address contains a placeholder. Choose an icon as a file instead.",
+        "Die Adresse enthält einen Platzhalter. Bitte das Symbol stattdessen als Datei wählen.",
+    ),
+    (
+        "The service cannot reach this address.",
+        "Der Dienst kann diese Adresse nicht erreichen.",
+    ),
+    (
+        "No usable icon found at this address. PNG, ICO, JPEG, WebP and GIF work, SVG does not.",
+        "Unter dieser Adresse wurde kein brauchbares Symbol gefunden. PNG, ICO, JPEG, WebP und GIF gehen, SVG nicht.",
+    ),
+    (
         "May be removed on the device",
         "Darf am Gerät gelöscht werden",
     ),

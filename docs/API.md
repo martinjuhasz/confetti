@@ -91,6 +91,11 @@ with its options or limits, whether it is required, its default and the conditio
 - The kind `raw` takes any payload conf:etti has no form for: a name in `fields.name` and the XML `<dict>` of
   the payload in `secrets.xml`.
 
+A web clip without an icon shows as a white tile, because iOS does not reliably load one itself.
+`POST /api/web-clip-icon` with `{"url": "…"}` finds the icon of a website; use `name` and `data` of the answer as
+`fields.icon`. If the host in `source` is not the one you asked for, the address may lead to a sign-in page and
+the icon belongs to that.
+
 Requests that change a profile answer with the whole profile, so there is no need to read it again.
 
 ## A complete run

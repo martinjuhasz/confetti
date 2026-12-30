@@ -115,6 +115,8 @@ pub struct Field {
     /// Only visible and effective when the named field has one of the values: `[field, [values]]`.
     #[schema(value_type = Option<Value>)]
     pub show_if: Option<(&'static str, &'static [&'static str])>,
+    /// The file can be fetched from the address in the named field (`POST /api/web-clip-icon`).
+    pub fetch_from: Option<&'static str>,
     /// Multi-line input.
     pub multiline: bool,
     /// Key in the profile, with dots for nested dictionaries (`IKEv2.RemoteAddress`);
@@ -137,6 +139,7 @@ impl Field {
             required: false,
             default: None,
             show_if: None,
+            fetch_from: None,
             multiline: false,
             plist: None,
             encode: Encode::Plain,
@@ -215,6 +218,10 @@ impl Field {
     }
     fn show_if(mut self, field: &'static str, values: &'static [&'static str]) -> Self {
         self.show_if = Some((field, values));
+        self
+    }
+    fn fetch_from(mut self, field: &'static str) -> Self {
+        self.fetch_from = Some(field);
         self
     }
 }
@@ -593,6 +600,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     },
                 )
                 .plist("Icon")
+                .fetch_from("url")
                 .help("PNG, ideally square. Without an icon the device shows a white tile."),
                 Field::bool("removable", "May be removed on the device", true)
                     .plist("IsRemovable"),
@@ -1128,6 +1136,14 @@ mod tests {
                         field.key
                     );
                 }
+            }
+            for field in &kind.fields {
+                assert!(
+                    field.fetch_from.is_none_or(|from| keys.contains(from)),
+                    "{}: {} is fetched from a missing field",
+                    kind.id,
+                    field.key
+                );
             }
             assert!(
                 keys.contains(kind.summary),

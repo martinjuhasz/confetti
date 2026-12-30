@@ -10,6 +10,7 @@ pub mod delivery;
 pub mod diff;
 pub mod error;
 pub mod i18n;
+pub mod icons;
 pub mod import;
 pub mod openapi;
 pub mod payloads;
@@ -47,6 +48,7 @@ pub struct AppState {
     pub db: SqlitePool,
     pub oidc: Arc<auth::Oidc>,
     pub cookies: Cookies,
+    pub icons: icons::Fetcher,
 }
 
 impl AppState {
@@ -58,6 +60,7 @@ impl AppState {
             db,
             oidc: Arc::new(oidc),
             cookies,
+            icons: icons::Fetcher::new()?,
         })
     }
 }
@@ -72,6 +75,7 @@ pub fn app(state: AppState) -> Router {
         .merge(diff::routes())
         .merge(import::routes())
         .merge(tokens::routes())
+        .merge(icons::routes())
         .fallback(|| async { ApiError::NotFound });
     // Every route registered through `routes!` lands in the description; there is no second list to maintain.
     let (api, description) = OpenApiRouter::with_openapi(openapi::base())

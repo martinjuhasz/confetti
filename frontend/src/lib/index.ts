@@ -30,6 +30,8 @@ export interface FieldSpec {
 	default: string | number | boolean | null;
 	/** Only visible if the named field has one of the values. */
 	show_if: [field: string, values: string[]] | null;
+	/** The file can be fetched from the address in the named field. */
+	fetch_from: string | null;
 	multiline: boolean;
 }
 
@@ -49,6 +51,17 @@ export interface StoredFile {
 	name: string;
 	/** Base64; absent for secret files. */
 	data?: string;
+}
+
+/** The icon of a website, as `/web-clip-icon` answers. */
+export interface FetchedIcon {
+	name: string;
+	/** The PNG in Base64. */
+	data: string;
+	/** Where the icon was found. */
+	source: string;
+	width: number;
+	height: number;
 }
 
 export interface Payload {

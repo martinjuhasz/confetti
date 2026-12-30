@@ -246,7 +246,7 @@ async fn the_instance_describes_its_api() {
                 .map(move |(method, op)| (method.as_str(), path.as_str(), op))
         })
         .collect();
-    assert_eq!(operations.len(), 29, "{:?}", paths.keys());
+    assert_eq!(operations.len(), 30, "{:?}", paths.keys());
 
     for (method, path, op) in &operations {
         let what = format!("{method} {path}");

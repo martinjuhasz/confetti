@@ -36,6 +36,7 @@ const GUIDE: &str = include_str!("../docs/API.md");
         (name = "General"),
         (name = "Profiles"),
         (name = "Payloads", description = "The contents of the draft of a profile."),
+        (name = "Web clips"),
         (name = "Placeholders and variants", description = "One profile in several forms: `{{key}}` in a \
             text or secret field, and a set of values per variant."),
         (name = "Versions", description = "Publishing turns the draft into the next immutable version."),

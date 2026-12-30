@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+- A web clip can take its icon from its website: “Fetch icon from URL” looks for touch icons, the web app manifest
+  and favicons, and turns PNG, ICO, JPEG, WebP or GIF into a square PNG of at most 180 × 180 pixels. The form shows
+  the icon and the host it came from before anything is saved. SVG icons are not supported.
+- The service itself makes these requests, also to addresses in its local network and without checking
+  certificates, so that services with a private CA work. No credentials are sent.
+- API: `POST /api/web-clip-icon` does the same for scripts; a field of a payload kind names in `fetch_from` where
+  its file can be fetched from.
+
 ## 0.10.0
 
 - WireGuard and IKEv2 VPN payloads can now exclude Wi-Fi networks (SSIDs) from automatic connection

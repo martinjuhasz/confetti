@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
+	import { ApiError, readFile, send, type FetchedIcon, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
 	import { t } from '#lib/i18n.js';
 
 	interface Props {
@@ -39,6 +39,10 @@
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let saving = $state(false);
+	/** Key of the file field that is being fetched. */
+	let fetching = $state<string | null>(null);
+	/** Size and origin of files fetched since the form was opened. */
+	let origins = $state<Record<string, string>>({});
 
 	const untouched = JSON.stringify(initialValues());
 	const dirty = $derived(
@@ -75,9 +79,34 @@
 			return;
 		}
 		delete errors[field.key];
+		delete origins[field.key];
 		const read = await readFile(file);
 		if (field.input.secret) secrets[field.key] = read;
 		else values[field.key] = read;
+	}
+
+	function isWebAddress(value: unknown): boolean {
+		return typeof value === 'string' && /^https?:\/\//i.test(value.trim()) && URL.canParse(value.trim());
+	}
+
+	/** Takes over the icon of the website named in another field. A failure leaves the current file alone. */
+	async function fetchIcon(field: FieldSpec, from: string) {
+		fetching = field.key;
+		delete errors[field.key];
+		try {
+			const icon = await send<FetchedIcon>('POST', '/web-clip-icon', { url: values[from] });
+			values[field.key] = { name: icon.name, data: icon.data };
+			origins[field.key] = t('{width} × {height} pixels, from {host}', {
+				width: icon.width,
+				height: icon.height,
+				host: new URL(icon.source).host
+			});
+		} catch (e) {
+			const problem = e instanceof ApiError ? e.fields[0]?.message : undefined;
+			errors[field.key] = problem ?? (e instanceof ApiError ? e.message : t('The icon could not be fetched.'));
+		} finally {
+			fetching = null;
+		}
 	}
 
 	async function submit(event: SubmitEvent) {
@@ -186,7 +215,18 @@
 										/>
 									{:else if input.type === 'file'}
 										{const current = $derived((input.secret ? (secrets[field.key] ?? values[field.key]) : values[field.key]) as StoredFile | undefined)}
-										<input {id} type="file" accept={input.accept} onchange={(e) => pick(field, e)} aria-invalid={invalid} />
+										<input {id} type="file" accept={input.accept} onchange={(e) => pick(field, e)} aria-invalid={invalid} disabled={fetching === field.key} />
+										{#if field.fetch_from}
+											{const from = $derived(field.fetch_from)}
+											<button
+												type="button"
+												class="small fetch"
+												disabled={fetching !== null || saving || !isWebAddress(values[from])}
+												onclick={() => fetchIcon(field, from)}
+											>
+												{fetching === field.key ? t('Fetching icon …') : t('Fetch icon from URL')}
+											</button>
+										{/if}
 										{#if current}
 											<span class="help file">
 												{#if input.format === 'png' && current.data}
@@ -196,8 +236,12 @@
 													? t('Stored: {name}', { name: current.name })
 													: t('Selected: {name}', { name: current.name })}
 												{fileSize(current)}
+												{#if origins[field.key]}<span>({origins[field.key]})</span>{/if}
 												{#if !input.secret && !field.required}
-													<button type="button" class="link" onclick={() => (values[field.key] = undefined)}>{t('remove')}</button>
+													<button type="button" class="link" onclick={() => {
+														values[field.key] = undefined;
+														delete origins[field.key];
+													}}>{t('remove')}</button>
 												{/if}
 											</span>
 										{/if}
@@ -232,7 +276,7 @@
 	{#if message}<p class="alert" role="alert">{message}</p>{/if}
 	<div class="actions">
 		<span class="row">
-			<button type="submit" class="primary" disabled={saving}>{t('Save payload')}</button>
+			<button type="submit" class="primary" disabled={saving || fetching !== null}>{t('Save payload')}</button>
 			{#if oncancel}<button type="button" onclick={oncancel} disabled={saving}>{t('Discard')}</button>{/if}
 		</span>
 		{#if onremove}<button type="button" class="link danger" onclick={onremove} disabled={saving}>{t('Remove payload')}</button>{/if}
@@ -288,7 +332,11 @@
 		justify-content: space-between;
 		gap: 10px;
 	}
+	.fetch {
+		align-self: flex-start;
+	}
 	.file {
+		flex-wrap: wrap;
 		display: flex;
 		align-items: center;
 		gap: 8px;
