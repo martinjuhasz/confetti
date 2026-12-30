@@ -225,6 +225,9 @@ pub struct Kind {
     /// Group in the kind picker.
     #[serde(serialize_with = "crate::i18n::ser")]
     pub category: &'static str,
+    /// The same group as a fixed word that does not change with the language: `accounts`, `network`,
+    /// `certificates`, `device` or `other`. The interface picks colour and icon by it.
+    pub group: &'static str,
     /// Note above the form, for example about limits on the device.
     #[serde(serialize_with = "crate::i18n::ser_opt")]
     pub notice: Option<&'static str>,
@@ -314,6 +317,7 @@ fn dav(
         id,
         label,
         category: "Accounts",
+        group: "accounts",
         fixed: vec![],
         notice: None,
         summary: "description",
@@ -344,6 +348,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "mail",
             category: "Accounts",
+            group: "accounts",
             fixed: vec![],
             label: "Mail account",
             notice: None,
@@ -418,6 +423,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "subscribed_calendar",
             category: "Accounts",
+            group: "accounts",
             fixed: vec![],
             label: "Calendar subscription",
             notice: None,
@@ -436,6 +442,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "wifi",
             category: "Network",
+            group: "network",
             fixed: vec![],
             label: "Wi-Fi",
             notice: Some(
@@ -486,6 +493,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "certificate",
             category: "Certificates",
+            group: "certificates",
             fixed: vec![],
             label: "Certificate",
             notice: Some(
@@ -525,6 +533,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "identity",
             category: "Certificates",
+            group: "certificates",
             fixed: vec![],
             label: "Identity (certificate with key)",
             notice: None,
@@ -551,6 +560,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
         Kind {
             id: "web_clip",
             category: "Device",
+            group: "device",
             fixed: vec![],
             label: "Web clip",
             notice: None,
@@ -1144,7 +1154,15 @@ mod tests {
                     kind.id
                 );
             }
-            assert!(!kind.category.is_empty());
+            let group = match kind.category {
+                "Accounts" => "accounts",
+                "Network" => "network",
+                "Certificates" => "certificates",
+                "Device" => "device",
+                "Other" => "other",
+                other => panic!("{}: unknown category {other}", kind.id),
+            };
+            assert_eq!(kind.group, group, "{}: group and category differ", kind.id);
         }
     }
 

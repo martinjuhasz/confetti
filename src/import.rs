@@ -558,7 +558,7 @@ async fn import(
             &[("count", &report.len()), ("raw", &raw)],
         ),
     );
-    let detail = profiles::read_detail(&state.db, id).await?;
+    let detail = profiles::read_detail(&state, id).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "profile": detail, "imported": report, "kept_identity": kept_identity })),

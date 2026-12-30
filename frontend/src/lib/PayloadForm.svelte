@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile, type Variable } from '#lib';
+	import { ApiError, readFile, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
 	import { t } from '#lib/i18n.js';
 
 	interface Props {
@@ -8,12 +8,16 @@
 		payload?: Payload;
 		/** All payloads of the profile; a reference picks from them (for example a Wi-Fi network its certificate). */
 		siblings?: Payload[];
-		/** Placeholders of the profile; they can be used in text fields and passwords. */
-		variables?: Variable[];
 		onsave: (body: PayloadBody) => Promise<void>;
-		oncancel: () => void;
+		/** Discards a payload that was not saved yet. */
+		oncancel?: () => void;
+		/** Removes the stored payload. */
+		onremove?: () => void;
+		/** Tells whether the form holds changes that are not saved. */
+		ondirty?: (dirty: boolean) => void;
 	}
-	let { kind, payload, siblings = [], variables = [], onsave, oncancel }: Props = $props();
+	let { kind, payload, siblings = [], onsave, oncancel, onremove, ondirty }: Props = $props();
+	const uid = $props.id();
 
 	type Values = Record<string, string | number | boolean | StoredFile | null | undefined>;
 
@@ -35,6 +39,25 @@
 	let errors = $state<Record<string, string>>({});
 	let message = $state('');
 	let saving = $state(false);
+
+	const untouched = JSON.stringify(initialValues());
+	const dirty = $derived(
+		JSON.stringify(values) !== untouched || Object.values(secrets).some(Boolean) || Object.values(remove).some(Boolean)
+	);
+	$effect(() => ondirty?.(dirty));
+
+	/** The fields in the sections their subheadings open. */
+	const sections = $derived.by(() => {
+		const out: { title: string | null; fields: FieldSpec[] }[] = [];
+		for (const field of kind.fields) {
+			if (field.group || out.length === 0) out.push({ title: field.group, fields: [] });
+			out[out.length - 1].fields.push(field);
+		}
+		return out;
+	});
+	/** Fields that need the full width of the form. */
+	const wide = (field: FieldSpec) =>
+		field.multiline || field.input.type === 'list' || field.input.type === 'bool' || field.input.type === 'file';
 
 	function visible(field: FieldSpec): boolean {
 		if (!field.show_if) return true;
@@ -104,129 +127,178 @@
 </script>
 
 <form onsubmit={submit} novalidate>
-	{#if kind.notice}<p class="muted">{kind.notice}</p>{/if}
-	{#if variables.length}
-		<p class="help">
-			{t('Placeholders for text and password fields:')}
-			{#each variables as variable (variable.key)}<code>{`{{${variable.key}}}`}</code>{' '}{/each}
-			{t('When the profile is downloaded, the value of the respective variant appears there.')}
-		</p>
-	{/if}
+	{#if kind.notice}<p class="lede">{kind.notice}</p>{/if}
 
-	{#each kind.fields as field (field.key)}
-		{const input = $derived(field.input)}
-		{const id = $derived(`f-${field.key}`)}
-		{const invalid = $derived(errors[field.key] ? 'true' : undefined)}
-		{#if field.group}<h3>{field.group}</h3>{/if}
-		{#if visible(field)}
-			{#if input.type === 'bool'}
-				<label class="check">
-					<input type="checkbox" bind:checked={values[field.key] as boolean} />
-					<span>{field.label}{#if field.help}<span class="help">{field.help}</span>{/if}</span>
-				</label>
-			{:else}
-				<label class="field" for={id}>
-					<span class="label">{field.label}{#if field.required}&nbsp;*{/if}</span>
-					{#if input.type === 'select'}
-						<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
-							{#each input.options as [value, label] (value)}<option {value}>{label}</option>{/each}
-						</select>
-					{:else if input.type === 'number'}
-						<input {id} type="number" min={input.min} max={input.max} bind:value={values[field.key]} aria-invalid={invalid} />
-					{:else if input.type === 'ref'}
-						{const options = $derived(candidates(input.kinds))}
-						<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
-							<option value="">{options.length ? t('None') : t('None available')}</option>
-							{#each options as option (option.uuid)}<option value={option.uuid}>{option.title}</option>{/each}
-						</select>
-					{:else if input.type === 'list'}
-						<textarea {id} rows="3" autocapitalize="none" spellcheck="false" bind:value={values[field.key]} aria-invalid={invalid}></textarea>
-					{:else if input.type === 'secret' && field.multiline}
-						<textarea
-							{id}
-							rows="8"
-							class="mono"
-							autocomplete="off"
-							autocapitalize="none"
-							spellcheck="false"
-							bind:value={secrets[field.key] as string}
-							disabled={remove[field.key]}
-							placeholder={stored(field.key) ? t('stored – leave empty to keep it') : ''}
-							aria-invalid={invalid}
-						></textarea>
-					{:else if input.type === 'secret'}
-						<input
-							{id}
-							type="password"
-							autocomplete="new-password"
-							bind:value={secrets[field.key] as string}
-							disabled={remove[field.key]}
-							placeholder={stored(field.key) ? t('stored – leave empty to keep it') : ''}
-							aria-invalid={invalid}
-						/>
-					{:else if input.type === 'file'}
-						{const current = $derived((input.secret ? (secrets[field.key] ?? values[field.key]) : values[field.key]) as StoredFile | undefined)}
-						<input {id} type="file" accept={input.accept} onchange={(e) => pick(field, e)} aria-invalid={invalid} />
-						{#if current}
-							<span class="help file">
-								{#if input.format === 'png' && current.data}
-									<img src={`data:image/png;base64,${current.data}`} alt="" width="32" height="32" />
-								{/if}
-								{input.secret && !secrets[field.key]
-									? t('Stored: {name}', { name: current.name })
-									: t('Selected: {name}', { name: current.name })}
-								{fileSize(current)}
-								{#if !input.secret && !field.required}
-									<button type="button" class="link" onclick={() => (values[field.key] = undefined)}>{t('remove')}</button>
-								{/if}
-							</span>
+	{#each sections as section, n (n)}
+		{#if section.fields.some(visible)}
+			<fieldset>
+				{#if section.title}<legend>{section.title}</legend>{/if}
+				<div class="fields">
+					{#each section.fields as field (field.key)}
+						{const input = $derived(field.input)}
+						{const id = $derived(`${uid}-${field.key}`)}
+						{const invalid = $derived(errors[field.key] ? 'true' : undefined)}
+						{#if visible(field)}
+							{#if input.type === 'bool'}
+								<label class="check wide">
+									<input type="checkbox" bind:checked={values[field.key] as boolean} />
+									<span>{field.label}{#if field.help}<span class="help">{field.help}</span>{/if}</span>
+								</label>
+							{:else}
+								<div class={['field', { wide: wide(field) }]}>
+									<label class="label" for={id}>{field.label}{#if field.required}&nbsp;*{/if}</label>
+									{#if input.type === 'select'}
+										<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
+											{#each input.options as [value, label] (value)}<option {value}>{label}</option>{/each}
+										</select>
+									{:else if input.type === 'number'}
+										<input {id} type="number" min={input.min} max={input.max} bind:value={values[field.key]} aria-invalid={invalid} />
+									{:else if input.type === 'ref'}
+										{const options = $derived(candidates(input.kinds))}
+										<select {id} bind:value={values[field.key]} aria-invalid={invalid}>
+											<option value="">{options.length ? t('None') : t('None available')}</option>
+											{#each options as option (option.uuid)}<option value={option.uuid}>{option.title}</option>{/each}
+										</select>
+									{:else if input.type === 'list'}
+										<textarea {id} rows="3" autocapitalize="none" spellcheck="false" bind:value={values[field.key]} aria-invalid={invalid}></textarea>
+									{:else if input.type === 'secret' && field.multiline}
+										<textarea
+											{id}
+											rows="8"
+											class="mono"
+											autocomplete="off"
+											autocapitalize="none"
+											spellcheck="false"
+											bind:value={secrets[field.key] as string}
+											disabled={remove[field.key]}
+											placeholder={stored(field.key) ? t('stored – leave empty to keep it') : ''}
+											aria-invalid={invalid}
+										></textarea>
+									{:else if input.type === 'secret'}
+										<input
+											{id}
+											type="password"
+											autocomplete="new-password"
+											bind:value={secrets[field.key] as string}
+											disabled={remove[field.key]}
+											placeholder={stored(field.key) ? t('stored – leave empty to keep it') : ''}
+											aria-invalid={invalid}
+										/>
+									{:else if input.type === 'file'}
+										{const current = $derived((input.secret ? (secrets[field.key] ?? values[field.key]) : values[field.key]) as StoredFile | undefined)}
+										<input {id} type="file" accept={input.accept} onchange={(e) => pick(field, e)} aria-invalid={invalid} />
+										{#if current}
+											<span class="help file">
+												{#if input.format === 'png' && current.data}
+													<img src={`data:image/png;base64,${current.data}`} alt="" width="32" height="32" />
+												{/if}
+												{input.secret && !secrets[field.key]
+													? t('Stored: {name}', { name: current.name })
+													: t('Selected: {name}', { name: current.name })}
+												{fileSize(current)}
+												{#if !input.secret && !field.required}
+													<button type="button" class="link" onclick={() => (values[field.key] = undefined)}>{t('remove')}</button>
+												{/if}
+											</span>
+										{/if}
+									{:else}
+										<input
+											{id}
+											type="text"
+											inputmode={input.format === 'email' ? 'email' : input.format === 'plain' ? undefined : 'url'}
+											autocapitalize={input.format === 'plain' ? undefined : 'none'}
+											spellcheck={input.format === 'plain' ? undefined : false}
+											bind:value={values[field.key]}
+											aria-invalid={invalid}
+										/>
+									{/if}
+									{#if errors[field.key]}<span class="field-error" role="alert">{errors[field.key]}</span>{/if}
+									{#if field.help}<span class="help">{field.help}</span>{/if}
+									{#if input.type === 'secret' && stored(field.key)}
+										<label class="check">
+											<input type="checkbox" bind:checked={remove[field.key]} />
+											<span>{field.multiline ? t('Remove stored content') : t('Remove stored password')}</span>
+										</label>
+									{/if}
+								</div>
+							{/if}
 						{/if}
-					{:else}
-						<input
-							{id}
-							type="text"
-							inputmode={input.format === 'email' ? 'email' : input.format === 'plain' ? undefined : 'url'}
-							autocapitalize={input.format === 'plain' ? undefined : 'none'}
-							spellcheck={input.format === 'plain' ? undefined : false}
-							bind:value={values[field.key]}
-							aria-invalid={invalid}
-						/>
-					{/if}
-					{#if errors[field.key]}<span class="field-error" role="alert">{errors[field.key]}</span>{/if}
-					{#if field.help}<span class="help">{field.help}</span>{/if}
-				</label>
-				{#if input.type === 'secret' && stored(field.key)}
-					<label class="check">
-						<input type="checkbox" bind:checked={remove[field.key]} />
-						<span>{field.multiline ? t('Remove stored content') : t('Remove stored password')}</span>
-					</label>
-				{/if}
-			{/if}
+					{/each}
+				</div>
+			</fieldset>
 		{/if}
 	{/each}
 
-	{#if message}<p class="error" role="alert">{message}</p>{/if}
-	<div class="row">
-		<button type="submit" class="primary" disabled={saving}>{payload ? t('Save') : t('Add')}</button>
-		<button type="button" onclick={oncancel} disabled={saving}>{t('Cancel')}</button>
+	{#if message}<p class="alert" role="alert">{message}</p>{/if}
+	<div class="actions">
+		<span class="row">
+			<button type="submit" class="primary" disabled={saving}>{t('Save payload')}</button>
+			{#if oncancel}<button type="button" onclick={oncancel} disabled={saving}>{t('Discard')}</button>{/if}
+		</span>
+		{#if onremove}<button type="button" class="link danger" onclick={onremove} disabled={saving}>{t('Remove payload')}</button>{/if}
 	</div>
 </form>
 
 <style>
 	form {
-		max-width: 34rem;
+		display: flex;
+		flex-direction: column;
+		gap: 22px;
+	}
+	fieldset {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+	legend {
+		padding: 0;
+		margin-bottom: 12px;
+		font-size: 13px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.fields {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+		gap: 16px;
+	}
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+	}
+	.wide {
+		grid-column: 1 / -1;
+	}
+	.check {
+		align-items: flex-start;
+		padding-top: 4px;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
 	}
 	.file {
 		display: flex;
 		align-items: center;
-		gap: 0.5rem;
+		gap: 8px;
 	}
 	.mono {
-		font-family: ui-monospace, monospace;
-		font-size: 0.85rem;
+		font-family: var(--mono);
+		font-size: 13px;
 	}
 	.file img {
 		border-radius: 6px;
-		border: 1px solid var(--border);
+		border: 1px solid var(--line);
 	}
 </style>

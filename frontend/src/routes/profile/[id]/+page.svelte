@@ -1,461 +1,329 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { goto, invalidateAll } from '$app/navigation';
-	import { formatTime, profileStatus, send, api, type Diff, type PayloadBody, type Profile } from '#lib';
+	import { tick } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { api, send, type KindSpec, type Payload, type PayloadBody } from '#lib';
 	import PayloadForm from '#lib/PayloadForm.svelte';
-	import LinksCard from '#lib/LinksCard.svelte';
-	import VariantsCard from '#lib/VariantsCard.svelte';
+	import PlaceholdersCard from '#lib/PlaceholdersCard.svelte';
+	import { groupColour, groupOf, groups } from '#lib/groups.js';
 	import { t } from '#lib/i18n.js';
+	import Icon from '#lib/ui/Icon.svelte';
+	import Tile from '#lib/ui/Tile.svelte';
+	import XmlDialog from '#lib/ui/XmlDialog.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	const profile = $derived(data.profile);
-	const base = $derived(`/profiles/${profile?.id}`);
+	const profile = $derived(data.profile!);
+	const base = $derived(`/profiles/${profile.id}`);
 	const kindOf = (id: string) => data.kinds.find((k) => k.id === id);
-	/** Kinds by group, in the order of their first appearance. */
-	const categories = $derived([...Map.groupBy(data.kinds, (k) => k.category)]);
+	/** The kinds by group, in the fixed order of the groups. */
+	const picker = $derived(
+		groups
+			.map((group) => ({ group, kinds: data.kinds.filter((k) => groupOf(k) === group) }))
+			.filter((block) => block.kinds.length > 0)
+	);
 
-	let notice = $state('');
+	/** The one open card: the ID of a stored payload, or `new` for the one being added. */
+	let open = $state<number | 'new' | null>(null);
+	let adding = $state<KindSpec | null>(null);
+	let dirty = $state(false);
 	let failure = $state('');
+	let list = $state<HTMLElement>();
 
-	/** Performs a change, reloads the state and shows success or failure. */
-	async function act(work: () => Promise<unknown>, done = '') {
+	/** Before another card opens, the open one must not lose work unasked. */
+	const mayLeave = () => !dirty || confirm(t('Discard the changes that are not saved?'));
+	function toggle(id: number) {
+		if (!mayLeave()) return;
+		open = open === id ? null : id;
+		adding = null;
+		dirty = false;
+	}
+	async function add(kind: KindSpec) {
+		if (!mayLeave()) return;
+		adding = kind;
+		open = 'new';
+		dirty = false;
+		await tick();
+		const card = list?.querySelector<HTMLElement>('li.new');
+		card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		card?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
+	}
+	function close() {
+		open = null;
+		adding = null;
+		dirty = false;
+	}
+
+	async function save(body: PayloadBody, id?: number) {
+		// The form shows per-field errors itself; so do not catch them here.
+		await (id === undefined ? send('POST', `${base}/payloads`, body) : send('PUT', `${base}/payloads/${id}`, body));
+		await invalidateAll();
+		close();
+	}
+	async function remove(payload: Payload) {
+		if (!confirm(t('Remove “{title}” from the draft?', { title: payload.title }))) return;
 		failure = '';
-		notice = '';
 		try {
-			await work();
+			await send('DELETE', `${base}/payloads/${payload.id}`);
 			await invalidateAll();
-			notice = done;
+			close();
 		} catch (e) {
 			failure = e instanceof Error ? e.message : t('That did not work.');
 		}
 	}
 
-	// General details
-	const meta = () => ({
-		name: profile?.name ?? '',
-		description: profile?.description ?? '',
-		organization: profile?.organization ?? '',
-		removal_date: profile?.removal_date ?? '',
-		consent_text: profile?.consent_text ?? ''
-	});
-	let form = $state(meta());
-	// When switching to another profile (for example after duplicating), refill the inputs.
-	// Watch only the ID: every change yields a new object, and that must not reset anything.
-	const profileId = $derived(profile?.id);
-	$effect(() => {
-		void profileId;
-		untrack(() => {
-			form = meta();
-			editing = null;
-			adding = '';
-			preview = null;
-			diff = null;
-			chosen = '';
-		});
-	});
-	const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-	const metaChanged = $derived(JSON.stringify(form) !== JSON.stringify(meta()));
-	const saveMeta = (event: SubmitEvent) => {
-		event.preventDefault();
-		return act(async () => {
-			await send('PUT', base, form);
-			await invalidateAll();
-			form = meta();
-		}, t('Saved.'));
-	};
-
-	// Payloads
-	let editing = $state<number | null>(null);
-	let adding = $state('');
-	let newKind = $state('mail');
-
-	async function savePayload(body: PayloadBody, id?: number) {
-		// The form shows per-field errors itself; so do not catch them here.
-		await (id === undefined ? send('POST', `${base}/payloads`, body) : send('PUT', `${base}/payloads/${id}`, body));
-		await invalidateAll();
-		editing = null;
-		adding = '';
-		failure = '';
-		notice = t('Saved.');
-	}
-	const removePayload = (id: number, title: string) =>
-		confirm(t('Remove “{title}” from the draft?', { title })) && act(() => send('DELETE', `${base}/payloads/${id}`));
-
-	// Publishing and versions
-	let note = $state('');
-	const canPublish = $derived(!!profile && profile.payload_count > 0 && (profile.draft_dirty || profile.latest_version === null));
-	const publish = () =>
-		act(async () => {
-			await send('POST', `${base}/publish`, { note });
-			note = '';
-		}, t('Published.'));
-
 	let preview = $state<{ title: string; xml: string } | null>(null);
-	const showPreview = (title: string, path: string) =>
-		act(async () => {
-			preview = { title, xml: (await api<{ xml: string }>(path)).xml };
-		});
+	async function showPreview() {
+		failure = '';
+		try {
+			preview = { title: t('Preview of the draft'), xml: (await api<{ xml: string }>(`${base}/preview`)).xml };
+		} catch (e) {
+			failure = e instanceof Error ? e.message : t('That did not work.');
+		}
+	}
 
-	// Comparison of two states; without `to` the draft against the latest version.
-	let diff = $state<(Diff & { title: string }) | null>(null);
-	const showDiff = (to?: number) =>
-		act(async () => {
-			const result = await api<Diff>(`${base}/diff${to === undefined ? '' : `?to=${to}`}`);
-			const title =
-				result.from === null
-					? to === undefined
-						? t('Draft: everything new')
-						: t('Version {to}: everything new', { to })
-					: to === undefined
-						? t('Draft compared with version {from}', { from: result.from })
-						: t('Version {to} compared with version {from}', { to, from: result.from });
-			diff = { ...result, title };
-			preview = null;
-		});
-	const changeWord = { added: t('new'), removed: t('removed'), changed: t('changed') } as const;
-
-	// Download per variant if the profile has placeholders.
-	let chosen = $state<number | ''>('');
-	const hasVariants = $derived((profile?.variables.length ?? 0) > 0);
-	const downloadQuery = $derived(hasVariants && chosen !== '' ? `?variant=${chosen}` : '');
-
-	// The profile as a whole
-	const duplicate = () =>
-		act(async () => {
-			const copy = await send<Profile>('POST', `${base}/duplicate`);
-			await goto(`/profile/${copy.id}`);
-		});
-	const setArchived = (archived: boolean) => act(() => send('POST', `${base}/archive`, { archived }));
-	const remove = () =>
-		confirm(t('Delete this profile permanently?')) &&
-		act(async () => {
-			await send('DELETE', base);
-			await goto('/');
-		});
+	const count = (n: number, one: string, many: string) => (n === 1 ? one : t(many, { count: n }));
+	const next = $derived(
+		profile.variables.length > 0
+			? { href: `/profile/${profile.id}/variants`, label: t('Next: variants') }
+			: { href: `/profile/${profile.id}/publish`, label: t('Next: publish') }
+	);
 </script>
 
-<p><a href="/">← {t('All profiles')}</a></p>
+<div class="split">
+	<div class="main stack">
+		<header>
+			<h2>{t('Payloads')}</h2>
+			<p>{t('One payload after the other: add it, fill it in, save it. What differs per person goes into the field as a placeholder.')}</p>
+		</header>
 
-{#if !profile}
-	<p class="card" role="alert">{data.problem}</p>
-{:else}
-	{const status = $derived(profileStatus(profile))}
-	<div class="head">
-		<h1>{profile.name}</h1>
-		<span class={['tag', status.tone]}>{status.text}</span>
-		{#if profile.archived}<span class="tag">{t('archived')}</span>{/if}
-	</div>
+		{#if failure}<p class="alert" role="alert">{failure}</p>{/if}
 
-	{#if failure}<p class="card error" role="alert">{failure}</p>{/if}
-	{#if notice}<p class="muted" role="status">{notice}</p>{/if}
-
-	<section class="card">
-		<h2>{t('Publish')}</h2>
-		<p class="muted">
-			{#if profile.payload_count === 0}
-				{t('Add at least one payload first.')}
-			{:else if profile.latest_version === null}
-				{t('The draft has never been published. Only a version can be downloaded to a device.')}
-			{:else if profile.draft_dirty}
-				{t('The draft differs from version {current}. Publishing creates version {next}; it replaces the old one on the device.', {
-					current: profile.latest_version,
-					next: profile.latest_version + 1
-				})}
-			{:else}
-				{t('Version {version} matches the draft.', { version: profile.latest_version })}
-			{/if}
-		</p>
-		<div class="row">
-			<input class="note" type="text" bind:value={note} placeholder={t('Note on the version (optional)')} maxlength="500" disabled={!canPublish} />
-			<button class="primary" onclick={publish} disabled={!canPublish}>{t('Publish')}</button>
-			<button onclick={() => showPreview(t('Preview of the draft'), `${base}/preview`)} disabled={profile.payload_count === 0}>
-				{t('Preview')}
-			</button>
-			{#if profile.latest_version !== null && profile.draft_dirty}
-				<button onclick={() => showDiff()}>{t('What is different?')}</button>
-			{/if}
-		</div>
-	</section>
-
-	<section class="card">
-		<h2>{t('Payloads')}</h2>
 		{#if profile.payloads.length === 0 && !adding}
-			<p class="muted">{t('No payloads yet.')}</p>
+			<p class="empty">{t('No payloads yet. Choose a kind below.')}</p>
 		{/if}
-		<ul class="payloads">
+		<ul class="payloads" bind:this={list}>
 			{#each profile.payloads as payload (payload.id)}
 				{const kind = $derived(kindOf(payload.kind))}
-				<li>
-					<div class="row between">
-						<span>
-							<strong>{payload.title}</strong>
-							{#if payload.secrets.length}<span class="tag">{t('Password stored')}</span>{/if}
+				{const summary = $derived(kind ? payload.fields[kind.summary] : undefined)}
+				{const expanded = $derived(open === payload.id)}
+				<li style:background={groupColour(groupOf(kind))}>
+					<button type="button" class="toggle" aria-expanded={expanded} onclick={() => toggle(payload.id)} disabled={!kind}>
+						<Tile icon={groupOf(kind)} size={42} />
+						<span class="what">
+							<span class="kind">{kind?.label ?? payload.title}</span>
+							{#if typeof summary === 'string' && summary}<span class="summary">{summary}</span>{/if}
 						</span>
-						{#if editing !== payload.id}
-							<span class="row">
-								<button onclick={() => ((editing = payload.id), (adding = ''))} disabled={!kind}>{t('Edit')}</button>
-								<button class="danger" onclick={() => removePayload(payload.id, payload.title)}>{t('Remove')}</button>
-							</span>
-						{/if}
-					</div>
-					{#if editing === payload.id && kind}
-						<div class="editor">
-							<PayloadForm {kind} {payload} siblings={profile.payloads} variables={profile.variables} onsave={(body) => savePayload(body, payload.id)} oncancel={() => (editing = null)} />
+						{#if expanded && dirty}<span class="pill on-colour">{t('in progress')}</span>{/if}
+						{#if kind}<Icon name={expanded ? 'up' : 'down'} size={18} stroke={2} />{/if}
+					</button>
+					{#if expanded && kind}
+						<div class="panel">
+							<PayloadForm
+								{kind}
+								{payload}
+								siblings={profile.payloads}
+								onsave={(body) => save(body, payload.id)}
+								onremove={() => remove(payload)}
+								ondirty={(d) => (dirty = d)}
+							/>
+						</div>
+					{:else if !kind}
+						<div class="panel">
+							<p class="lede">{t('This version of conf:etti has no form for this kind.')}</p>
+							<button type="button" class="link danger" onclick={() => remove(payload)}>{t('Remove payload')}</button>
 						</div>
 					{/if}
 				</li>
 			{/each}
+			{#if adding}
+				<li class="new" style:background={groupColour(groupOf(adding))}>
+					<div class="toggle">
+						<Tile icon={groupOf(adding)} size={42} />
+						<span class="what"><span class="kind">{adding.label}</span></span>
+						<span class="pill on-colour">{t('new')}</span>
+					</div>
+					<div class="panel">
+						{#key adding.id}
+							<PayloadForm kind={adding} siblings={profile.payloads} onsave={(body) => save(body)} oncancel={close} ondirty={(d) => (dirty = d)} />
+						{/key}
+					</div>
+				</li>
+			{/if}
 		</ul>
 
-		{#if adding}
-			{const kind = $derived(kindOf(adding))}
-			{#if kind}
-				<div class="editor">
-					<h3 class="plain">{t('Add {kind}', { kind: kind.label })}</h3>
-					{#key adding}
-						<PayloadForm {kind} siblings={profile.payloads} variables={profile.variables} onsave={(body) => savePayload(body)} oncancel={() => (adding = '')} />
-					{/key}
-				</div>
-			{/if}
-		{:else}
-			<div class="row add">
-				<label for="new-kind">{t('Add:')}</label>
-				<select id="new-kind" bind:value={newKind}>
-					{#each categories as [category, kinds] (category)}
-						<optgroup label={category}>
-							{#each kinds as kind (kind.id)}<option value={kind.id}>{kind.label}</option>{/each}
-						</optgroup>
-					{/each}
-				</select>
-				<button onclick={() => ((adding = newKind), (editing = null))}>{t('Continue')}</button>
+		<section class="stack">
+			<header>
+				<h2 class="sub">{t('Add a payload')}</h2>
+				<p>{t('Choose a kind. The new payload opens above in the colour of its group and you fill it in right away.')}</p>
+			</header>
+			<div class="picker">
+				{#each picker as block (block.group)}
+					<section style:background={groupColour(block.group)}>
+						<h3><Tile icon={block.group} size={32} />{block.kinds[0].category}</h3>
+						<div class="kinds">
+							{#each block.kinds as kind (kind.id)}
+								<button type="button" onclick={() => add(kind)}><span>{kind.label}</span><Icon name="plus" stroke={2} /></button>
+							{/each}
+						</div>
+					</section>
+				{/each}
 			</div>
-		{/if}
-	</section>
+		</section>
+	</div>
 
-	<VariantsCard {profile} onchange={invalidateAll} />
-
-	<section class="card">
-		<h2>{t('Versions')}</h2>
-		{#if profile.versions.length === 0}
-			<p class="muted">{t('No version published yet.')}</p>
-		{:else}
-			<p class="muted">
-				{t('The downloaded file contains the passwords in plain text. Open it in Safari on the iPhone, then install it in Settings.')}
+	<div class="rail stack">
+		<PlaceholdersCard {profile} onchange={invalidateAll} />
+		<aside class="card" aria-label={t('Next')}>
+			<p class="sum">
+				<strong>
+					{count(profile.payloads.length, t('1 payload'), '{count} payloads')}, {count(profile.variables.length, t('1 placeholder'), '{count} placeholders')}.
+				</strong>
+				{#if dirty}{t('One payload is not saved yet.')}{/if}
 			</p>
-			{#if hasVariants}
-				<label class="row choose">
-					<span>{t('Download as')}</span>
-					<select bind:value={chosen}>
-						<option value="">{t('Choose a variant')}</option>
-						{#each profile.variants as variant (variant.id)}
-							<option value={variant.id} disabled={!variant.complete}>{variant.complete ? variant.name : t('{name} (values missing)', { name: variant.name })}</option>
-						{/each}
-					</select>
-				</label>
-			{/if}
-			<div class="table-wrap">
-				<table>
-					<thead>
-						<tr><th>{t('Version')}</th><th>{t('Published')}</th><th>{t('By')}</th><th>{t('Note')}</th><th></th></tr>
-					</thead>
-					<tbody>
-						{#each profile.versions as version (version.number)}
-							<tr>
-								<td>{version.number}</td>
-								<td>{formatTime(version.published_at)}</td>
-								<td>{version.published_by ?? '–'}</td>
-								<td>{version.note || '–'}</td>
-								<td class="row">
-									{#if hasVariants && chosen === ''}
-										<button disabled title={t('Choose a variant above first')}>{t('Download')}</button>
-									{:else}
-										<a class="btn" href={`/api${base}/versions/${version.number}/download${downloadQuery}`} download>{t('Download')}</a>
-									{/if}
-									<button onclick={() => showPreview(t('Preview of version {version}', { version: version.number }), `${base}/versions/${version.number}/preview`)}>
-				{t('Preview')}
-			</button>
-									<button onclick={() => showDiff(version.number)}>{t('Changes')}</button>
-								</td>
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		{/if}
-	</section>
+			<a class="btn primary" href={next.href}>{next.label}</a>
+			<button type="button" onclick={showPreview} disabled={profile.payloads.length === 0}>{t('Preview')}</button>
+			<p class="help">{t('Without placeholders there is one profile for everybody; the step “Variants” is skipped then.')}</p>
+		</aside>
+	</div>
+</div>
 
-	{#if diff}
-		<section class="card">
-			<div class="row between">
-				<h2>{diff.title}</h2>
-				<button onclick={() => (diff = null)}>{t('Close')}</button>
-			</div>
-			{#if diff.changes.length === 0}
-				<p class="muted">{t('No difference.')}</p>
-			{/if}
-			{#each diff.changes as change (change.title + change.change)}
-				<h3 class="plain">{change.title} <span class={['tag', { ok: change.change === 'added', warn: change.change === 'removed' }]}>{changeWord[change.change]}</span></h3>
-				{#if change.lines.length}
-					<div class="table-wrap">
-						<table class="diff">
-							<thead><tr><th>{t('Field')}</th><th>{t('Before')}</th><th>{t('Now')}</th></tr></thead>
-							<tbody>
-								{#each change.lines as line (line.label)}
-									<tr><td>{line.label}</td><td>{line.before ?? '–'}</td><td>{line.after ?? '–'}</td></tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
-				{/if}
-			{/each}
-			<p class="help">{t('Passwords and other secret content never appear here, only the fact that they changed.')}</p>
-		</section>
-	{/if}
-
-	{#if preview}
-		<section class="card preview">
-			<div class="row between">
-				<h2>{preview.title}</h2>
-				<button onclick={() => (preview = null)}>{t('Close')}</button>
-			</div>
-			<p class="muted">{t('Passwords are redacted, files only named.')}</p>
-			<pre>{preview.xml}</pre>
-		</section>
-	{/if}
-
-	<LinksCard profileId={profile.id} published={profile.latest_version !== null} {hasVariants} variants={profile.variants} />
-
-	<section class="card">
-		<h2>{t('General')}</h2>
-		<form onsubmit={saveMeta} class="meta">
-			<label class="field">
-				<span class="label">{t('Name')}&nbsp;*</span>
-				<input type="text" bind:value={form.name} maxlength="100" required />
-				<span class="help">{t('This is the name of the profile in the device’s settings.')}</span>
-			</label>
-			<label class="field">
-				<span class="label">{t('Description')}</span>
-				<textarea rows="2" bind:value={form.description} maxlength="1000"></textarea>
-				<span class="help">{t('Visible on the device; the portal appends version and date itself.')}</span>
-			</label>
-			<label class="field">
-				<span class="label">{t('Organization')}</span>
-				<input type="text" bind:value={form.organization} maxlength="100" />
-			</label>
-			<label class="field">
-				<span class="label">{t('Notice before installation')}</span>
-				<textarea rows="2" bind:value={form.consent_text} maxlength="2000"></textarea>
-				<span class="help">{t('The device shows the text and asks for confirmation before it installs the profile.')}</span>
-			</label>
-			<label class="field">
-				<span class="label">{t('Remove automatically on')}</span>
-				<input type="date" bind:value={form.removal_date} min={tomorrow} />
-				<span class="help">{t('On this day the device deletes the profile together with its accounts and settings. Leave empty to keep it.')}</span>
-			</label>
-			<label class="field">
-				<span class="label">{t('Identifier')}</span>
-				<input type="text" value={profile.identifier} readonly />
-				<span class="help">{t('Stays the same forever, so that a new version replaces the old one on the device.')}</span>
-			</label>
-			<button type="submit" class="primary" disabled={!metaChanged || !form.name.trim()}>{t('Save')}</button>
-		</form>
-	</section>
-
-	<section class="card">
-		<h2>{t('Profile')}</h2>
-		<div class="row">
-			<button onclick={duplicate}>{t('Duplicate')}</button>
-			{#if profile.archived}
-				<button onclick={() => setArchived(false)}>{t('Restore')}</button>
-			{:else}
-				<button onclick={() => setArchived(true)}>{t('Archive')}</button>
-			{/if}
-			{#if profile.versions.length === 0}
-				<button class="danger" onclick={remove}>{t('Delete')}</button>
-			{/if}
-		</div>
-		<p class="help">
-			{t('Duplicating copies the draft including passwords into an independent profile.')}
-			{#if profile.versions.length > 0}{t('A published profile can be archived but not deleted.')}{/if}
-		</p>
-	</section>
-{/if}
+<XmlDialog bind:preview />
 
 <style>
-	.head {
+	header {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.6rem;
-		margin-bottom: 1rem;
+		flex-direction: column;
+		gap: 4px;
 	}
-	.head h1 {
-		margin: 0;
+	header h2 {
+		font-size: 24px;
 	}
-	.note {
-		flex: 1;
-		min-width: 12rem;
+	header h2.sub {
+		font-size: 20px;
 	}
-	.choose {
-		align-items: center;
-		margin-bottom: 0.75rem;
+	header p {
+		color: var(--muted);
 	}
-	.choose select {
-		width: auto;
-	}
-	.diff td {
-		vertical-align: top;
-		overflow-wrap: anywhere;
-	}
-	.between {
-		justify-content: space-between;
+	.empty {
+		padding: 22px;
+		border: 2px dashed #b9b9c8;
+		border-radius: 20px;
+		color: var(--muted);
 	}
 	.payloads {
-		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
 		margin: 0;
 		padding: 0;
+		list-style: none;
+	}
+	.payloads:empty {
+		display: none;
 	}
 	.payloads li {
-		padding: 0.6rem 0;
-		border-bottom: 1px solid var(--border);
+		border-radius: 20px;
+		scroll-margin-top: 16px;
 	}
-	.editor {
-		margin-top: 0.75rem;
-		padding: 1rem;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		background: var(--bg);
+	.toggle {
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 16px;
+		width: 100%;
+		min-height: 76px;
+		box-sizing: border-box;
+		padding: 16px 20px;
+		border: 0;
+		border-radius: 20px;
+		background: transparent;
+		color: var(--ink);
+		font-weight: 400;
+		text-align: left;
 	}
-	.editor :global(input),
-	.editor :global(select) {
+	button.toggle:disabled {
+		opacity: 1;
+		cursor: default;
+	}
+	.what {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		flex: 1;
+		min-width: 0;
+	}
+	.kind {
+		font-family: var(--display);
+		font-size: 20px;
+		font-weight: 700;
+	}
+	.summary {
+		font-size: 14px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.panel {
+		margin: 0 8px 8px;
+		padding: 22px;
+		border-radius: 14px;
 		background: var(--surface);
 	}
-	h3.plain {
-		margin-top: 0;
-		padding-top: 0;
-		border-top: none;
+	.payloads li:has(.panel) {
+		padding-bottom: 8px;
 	}
-	.add {
-		margin-top: 0.9rem;
+	.payloads li .panel {
+		margin-bottom: 0;
 	}
-	.add select {
-		width: auto;
+
+	.picker {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
 	}
-	.meta {
-		max-width: 34rem;
+	.picker section {
+		flex: 1 1 300px;
+		min-width: 0;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		padding: 18px;
+		border-radius: 20px;
 	}
-	pre {
-		margin: 0;
-		padding: 0.75rem;
-		overflow-x: auto;
-		background: var(--bg);
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		font-size: 0.8rem;
-		tab-size: 2;
+	.picker h3 {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		font-size: 18px;
 	}
-	td.row {
-		flex-wrap: nowrap;
+	.kinds {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+		gap: 8px;
+	}
+	.kinds button {
+		justify-content: space-between;
+		min-height: 48px;
+		padding: 8px 14px;
+		border: 0;
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1.25;
+		text-align: left;
+	}
+	.kinds button:hover {
+		box-shadow: inset 0 0 0 2px var(--ink);
+	}
+	.sum {
+		font-size: 14px;
+	}
+	.rail .card {
+		gap: 12px;
+	}
+	@media (max-width: 640px) {
+		.panel {
+			padding: 16px;
+		}
 	}
 </style>

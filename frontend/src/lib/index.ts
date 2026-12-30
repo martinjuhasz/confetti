@@ -38,6 +38,8 @@ export interface KindSpec {
 	label: string;
 	/** Group in the list of kinds. */
 	category: string;
+	/** The same group as a fixed word: `accounts`, `network`, `certificates`, `device` or `other`. */
+	group: string;
 	notice: string | null;
 	summary: string;
 	fields: FieldSpec[];
@@ -57,6 +59,8 @@ export interface Payload {
 	fields: Record<string, string | number | boolean | string[] | StoredFile>;
 	/** Names of the stored secrets; the service never returns their values. */
 	secrets: string[];
+	/** Placeholders the payload uses, also those inside its secrets. */
+	placeholders: string[];
 }
 
 export interface PayloadBody {
@@ -87,6 +91,11 @@ export interface ProfileSummary {
 	payload_count: number;
 	latest_version: number | null;
 	published_at: number | null;
+	/** Kinds of the payloads, in their order. */
+	kinds: string[];
+	variant_count: number;
+	/** Links that still deliver. */
+	link_count: number;
 }
 
 /** A placeholder `{{key}}` that gets its own value per variant. */
@@ -212,11 +221,16 @@ export function formatTime(unixSeconds: number): string {
 	return new Date(unixSeconds * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+export function formatDate(unixSeconds: number): string {
+	return new Date(unixSeconds * 1000).toLocaleDateString(locale(), { dateStyle: 'medium' });
+}
+
 /** State of a profile in words. */
 export function profileStatus(p: ProfileSummary): { text: string; tone: 'ok' | 'warn' | '' } {
-	if (p.latest_version === null) return { text: t('Draft'), tone: '' };
-	if (p.draft_dirty) return { text: t('Version {version}, draft changed', { version: p.latest_version }), tone: 'warn' };
-	return { text: t('Version {version}', { version: p.latest_version }), tone: 'ok' };
+	if (p.archived) return { text: t('Archived'), tone: '' };
+	if (p.latest_version === null) return { text: t('Never published'), tone: '' };
+	if (p.draft_dirty) return { text: t('Draft changed'), tone: 'warn' };
+	return { text: t('Published'), tone: 'ok' };
 }
 
 /** Reads a file as Base64. */

@@ -3,6 +3,10 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import { page } from '$app/state';
 	import { t } from '#lib/i18n.js';
+	import Logo from '#lib/ui/Logo.svelte';
+	import Tile from '#lib/ui/Tile.svelte';
+	import { accents, tilts } from '#lib/groups.js';
+	import type { IconName } from '#lib/groups.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -32,6 +36,8 @@
 		{ href: '/', label: t('Profiles') },
 		{ href: '/tokens', label: t('API tokens') }
 	];
+
+	const loginTiles: IconName[] = ['accounts', 'network', 'certificates', 'device', 'other'];
 </script>
 
 <svelte:head>
@@ -41,150 +47,148 @@
 
 {#if data.user}
 	<header>
-		<a class="brand" href="/"><img src={favicon} alt="" width="24" height="24" />conf:etti</a>
+		<a class="brand" href="/" aria-label="conf:etti"><Logo /></a>
 		<nav aria-label={t('Main navigation')}>
 			{#each nav as item (item.href)}
 				<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
 			{/each}
 		</nav>
 		<div class="who">
-			<span class="name">{data.user.name}</span>
-			<button type="button" onclick={logout} disabled={loggingOut}>{t('Sign out')}</button>
+			<span>{t('Signed in as {name}', { name: data.user.name })}</span>
+			<button type="button" class="small" onclick={logout} disabled={loggingOut}>{t('Sign out')}</button>
 		</div>
 	</header>
 	<main>{@render children()}</main>
 {:else}
-	<main class="login">
-		<img src={favicon} alt="" width="56" height="56" />
-		<h1>conf:etti</h1>
-		<p>{t('Configuration profiles for iPhone and iPad')}</p>
-		{#if data.unreachable}
-			<p class="error" role="alert">{t('The service is not responding. Please reload the page later.')}</p>
-		{:else}
-			{#if loginError}<p class="error" role="alert">{loginError}</p>{/if}
-			<a class="button" href={loginHref} data-sveltekit-reload>{t('Sign in')}</a>
-		{/if}
-	</main>
+	<div class="login">
+		<main>
+			<span class="tiles">
+				{#each loginTiles as icon, i (icon)}
+					<Tile {icon} size={52} tilt={[-8, 6, -4, 9, -6][i]} background={accents[i]} colour={i === 4 ? 'var(--ink)' : '#fff'} />
+				{/each}
+			</span>
+			<h1 aria-label="conf:etti"><Logo size={56} /></h1>
+			<p class="tagline">{t('Configuration profiles for iPhone and iPad')}</p>
+			{#if data.unreachable}
+				<p class="alert" role="alert">{t('The service is not responding. Please reload the page later.')}</p>
+			{:else}
+				{#if loginError}<p class="alert" role="alert">{loginError}</p>{/if}
+				<a class="btn primary" href={loginHref} data-sveltekit-reload>{t('Sign in')}</a>
+			{/if}
+		</main>
+	</div>
 {/if}
 
 <style>
-	:global(:root) {
-		color-scheme: light dark;
-		--bg: #f6f7f9;
-		--surface: #ffffff;
-		--text: #1a1d21;
-		--muted: #5c6570;
-		--border: #dde1e6;
-		--accent: #1f5fbf;
-		--accent-text: #ffffff;
-		--danger: #b3261e;
-		font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-		line-height: 1.5;
-	}
-	@media (prefers-color-scheme: dark) {
-		:global(:root) {
-			--bg: #14171a;
-			--surface: #1d2126;
-			--text: #e8eaed;
-			--muted: #9aa3ad;
-			--border: #30363d;
-			--accent: #6ea8ff;
-			--accent-text: #0b1522;
-			--danger: #ff8a80;
-		}
-	}
-	:global(body) {
-		margin: 0;
-		background: var(--bg);
-		color: var(--text);
-	}
-	:global(h1) {
-		font-size: 1.5rem;
-		margin: 0 0 0.5rem;
-	}
-	:global(a) {
-		color: var(--accent);
-	}
-	:global(.card) {
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: 10px;
-		padding: 1.25rem;
-	}
-	:global(.muted) {
-		color: var(--muted);
-	}
-
 	header {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem 1.5rem;
-		padding: 0.75rem 1.25rem;
+		gap: 12px 32px;
+		padding: 16px 40px;
 		background: var(--surface);
-		border-bottom: 1px solid var(--border);
+		border-bottom: 1px solid var(--line);
 	}
 	.brand {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		font-weight: 650;
-		color: var(--text);
 		text-decoration: none;
 	}
 	nav {
 		display: flex;
-		gap: 0.25rem;
+		gap: 4px;
 		flex: 1;
 	}
 	nav a {
-		padding: 0.35rem 0.7rem;
-		border-radius: 6px;
+		padding: 10px 14px;
+		border-radius: 10px;
 		color: var(--muted);
+		font-weight: 500;
 		text-decoration: none;
+		white-space: nowrap;
 	}
-	nav a:hover,
+	nav a:hover {
+		color: var(--ink);
+	}
 	nav a[aria-current='page'] {
-		color: var(--text);
-		background: var(--bg);
+		background: #f1f1f6;
+		color: var(--ink);
+		font-weight: 600;
 	}
 	.who {
 		display: flex;
 		align-items: center;
-		gap: 0.6rem;
+		gap: 12px;
+		font-size: 14px;
+		color: var(--muted);
 	}
-	.button {
-		display: inline-block;
-		border-radius: 6px;
-		border: 1px solid var(--border);
-		text-decoration: none;
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--accent-text);
-		padding: 0.6rem 1.6rem;
-		font-weight: 600;
-	}
-	main {
-		max-width: 60rem;
+	header + main {
+		max-width: 1200px;
 		margin: 0 auto;
-		padding: 1.5rem 1.25rem 3rem;
+		padding: 36px 40px 56px;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		gap: 28px;
 	}
+	@media (max-width: 640px) {
+		header {
+			padding: 12px 20px;
+		}
+		header + main {
+			padding: 24px 20px 40px;
+		}
+		.who span {
+			display: none;
+		}
+	}
+
 	.login {
 		min-height: 100vh;
+		min-height: 100dvh;
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 40px 24px;
+	}
+	.login main {
+		width: 100%;
+		max-width: 460px;
 		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
+		gap: 22px;
+		padding: 48px 36px;
 		text-align: center;
-		gap: 0.25rem;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 28px;
 	}
-	.login p {
-		margin: 0 0 1.25rem;
+	.tiles {
+		display: flex;
+		gap: 10px;
+	}
+	.tagline {
+		font-size: 17px;
 		color: var(--muted);
 	}
-	.login .error {
-		color: var(--danger);
-		max-width: 26rem;
+	.login .alert {
+		width: 100%;
+		box-sizing: border-box;
+		text-align: left;
+	}
+	.login .btn {
+		width: 100%;
+		min-height: 52px;
+		font-size: 17px;
+	}
+	@media (max-width: 420px) {
+		.login main {
+			padding: 36px 20px;
+		}
+		.tiles {
+			gap: 6px;
+			transform: scale(0.85);
+		}
 	}
 </style>

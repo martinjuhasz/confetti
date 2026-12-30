@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, ApiError, formatTime, send, type CreatedLink, type DownloadLink, type LinkStatus, type Variant } from '#lib';
+	import { api, ApiError, formatDate, formatTime, send, type CreatedLink, type DownloadLink, type LinkStatus, type Variant } from '#lib';
 	import { t } from '#lib/i18n.js';
 
 	interface Props {
@@ -93,86 +93,46 @@
 	}
 </script>
 
-<section class="card">
-	<h2>{t('Delivery by link')}</h2>
-	<p class="muted">
-		{t('A link leads to an install page and always delivers the latest published version. Anyone who has it gets the passwords in plain text, without signing in. So choose short lifetimes.')}
-	</p>
+<section class="card" id="links">
+	<header>
+		<h2>{t('Links')}</h2>
+		<p>
+			{t('A link leads to an install page and always delivers the latest published version. Anyone who has it gets the passwords in plain text, without signing in. So choose short lifetimes.')}
+		</p>
+	</header>
 
-	{#if !published}
-		<p class="muted">{t('Publish a version first.')}</p>
-	{:else if hasVariants && variants.length === 0}
-		<p class="muted">{t('The profile has placeholders. First create a variant above under “Variants”.')}</p>
-	{:else}
-		<form class="row create" onsubmit={create}>
-			{#if hasVariants}
-				<label>
-					<span class="label">{t('Variant')}</span>
-					<select bind:value={variantId} aria-invalid={errors.variant_id ? 'true' : undefined}>
-						<option value="">{t('Please choose')}</option>
-						{#each variants as variant (variant.id)}
-							<option value={variant.id} disabled={!variant.complete}>{variant.complete ? variant.name : t('{name} (values missing)', { name: variant.name })}</option>
-						{/each}
-					</select>
-				</label>
-			{/if}
-			<label class="grow">
-				<span class="label">{t('For whom or which device')}</span>
-				<input type="text" bind:value={label} maxlength="100" placeholder={t('for example: Alex’s iPhone')} aria-invalid={errors.label ? 'true' : undefined} />
-			</label>
-			<label>
-				<span class="label">{t('Valid for')}</span>
-				<select bind:value={hours}>
-					{#each lifetimes as [value, text] (value)}<option {value}>{text}</option>{/each}
-				</select>
-			</label>
-			<label class="check once">
-				<input type="checkbox" bind:checked={singleUse} />
-				<span>{t('single download only')}</span>
-			</label>
-			<button type="submit" class="primary" disabled={busy || !label.trim() || (hasVariants && variantId === '')}>{t('Create link')}</button>
-		</form>
-		{#if errors.label}<p class="field-error" role="alert">{errors.label}</p>{/if}
-		{#if errors.variant_id}<p class="field-error" role="alert">{errors.variant_id}</p>{/if}
-	{/if}
-	{#if failure}<p class="error" role="alert">{failure}</p>{/if}
-
-	{#if created}
-		<div class="created">
-			<img src={`data:image/svg+xml;base64,${btoa(created.qr_svg)}`} alt={t('QR code with the URL of the link')} width="180" height="180" />
-			<div>
-				<strong>{t('Link “{label}” has been created.', { label: created.link.label })}</strong>
-				<p class="muted">
-					{t('The URL is shown only now; it is not stored. Scan it with the iPhone camera, or copy and send it.')}
-				</p>
-				<input type="text" readonly value={created.url} onfocus={(e) => e.currentTarget.select()} aria-label={t('URL of the link')} />
-				<div class="row actions">
-					<button type="button" onclick={copy}>{copied ? t('Copied') : t('Copy URL')}</button>
-					<button type="button" onclick={() => (created = null)}>{t('Hide')}</button>
-				</div>
-			</div>
-		</div>
-	{/if}
+	{#if failure}<p class="alert" role="alert">{failure}</p>{/if}
 
 	{#if links.length > 0}
 		<div class="table-wrap">
 			<table>
 				<thead>
-					<tr><th>{t('For')}</th><th>{t('Status')}</th><th>{t('Valid until')}</th><th>{t('Downloads')}</th><th>{t('Last downloaded')}</th><th></th></tr>
+					<tr>
+						<th scope="col">{t('For')}</th>
+						{#if hasVariants}<th scope="col">{t('Variant')}</th>{/if}
+						<th scope="col">{t('Status')}</th>
+						<th scope="col">{t('Valid until')}</th>
+						<th scope="col">{t('Downloads')}</th>
+						<th scope="col"><span class="visually-hidden">{t('Action')}</span></th>
+					</tr>
 				</thead>
 				<tbody>
 					{#each links as link (link.id)}
 						<tr>
-							<td>{link.label}{#if link.variant} <span class="muted">({link.variant})</span>{/if}{#if link.single_use} <span class="tag">{t('single use')}</span>{/if}</td>
-							<td><span class={['tag', { ok: link.status === 'active' }]}>{statusText[link.status]}</span></td>
-							<td>{formatTime(link.expires_at)}</td>
-							<td>{link.use_count}</td>
+							<th scope="row">{link.label}{#if link.single_use} <span class="pill">{t('single use')}</span>{/if}</th>
+							{#if hasVariants}<td>{link.variant ?? '–'}</td>{/if}
+							<td><span class={['pill', { ok: link.status === 'active' }]}>{statusText[link.status]}</span></td>
+							<td title={formatTime(link.expires_at)}>{formatDate(link.expires_at)}</td>
 							<td>
-								{#if link.last_used_at}{t('Version {version}, {time}', { version: link.last_version ?? '–', time: formatTime(link.last_used_at) })}{:else}–{/if}
+								{#if link.last_used_at}
+									<span title={formatTime(link.last_used_at)}>{t('{count}, last version {version}', { count: link.use_count, version: link.last_version ?? '–' })}</span>
+								{:else}
+									{t('none yet')}
+								{/if}
 							</td>
-							<td>
+							<td class="actions">
 								{#if link.status === 'active'}
-									<button class="danger" onclick={() => revoke(link)}>{t('Revoke')}</button>
+									<button class="small danger" onclick={() => revoke(link)}>{t('Revoke')}</button>
 								{/if}
 							</td>
 						</tr>
@@ -180,57 +140,143 @@
 				</tbody>
 			</table>
 		</div>
-		<p class="help">
-			{t('The portal sees when which version was downloaded. Whether it was installed on the device or deleted again, it cannot tell this way.')}
-		</p>
+	{/if}
+
+	{#if !published}
+		<p class="lede">{t('Publish a version first.')}</p>
+	{:else if hasVariants && variants.length === 0}
+		<p class="lede">{t('The profile has placeholders. First create a variant in step 2.')}</p>
+	{:else}
+		<form class="new" onsubmit={create}>
+			<h3>{t('New link')}</h3>
+			<div class="inputs">
+				{#if hasVariants}
+					<label class="field variant">
+						<span class="label">{t('Variant')}</span>
+						<select bind:value={variantId} aria-invalid={errors.variant_id ? 'true' : undefined}>
+							<option value="">{t('Please choose')}</option>
+							{#each variants as variant (variant.id)}
+								<option value={variant.id} disabled={!variant.complete}>{variant.complete ? variant.name : t('{name} (values missing)', { name: variant.name })}</option>
+							{/each}
+						</select>
+					</label>
+				{/if}
+				<label class="field whom">
+					<span class="label">{t('For whom or which device')}</span>
+					<input type="text" bind:value={label} maxlength="100" placeholder={t('for example: Alex’s iPhone')} aria-invalid={errors.label ? 'true' : undefined} />
+				</label>
+				<label class="field valid">
+					<span class="label">{t('Valid for')}</span>
+					<select bind:value={hours}>
+						{#each lifetimes as [value, text] (value)}<option {value}>{text}</option>{/each}
+					</select>
+				</label>
+				<button type="submit" class="primary" disabled={busy || !label.trim() || (hasVariants && variantId === '')}>{t('Create link')}</button>
+			</div>
+			<label class="check">
+				<input type="checkbox" bind:checked={singleUse} />
+				{t('single download only')}
+			</label>
+			{#if errors.label}<p class="field-error" role="alert">{errors.label}</p>{/if}
+			{#if errors.variant_id}<p class="field-error" role="alert">{errors.variant_id}</p>{/if}
+		</form>
+	{/if}
+
+	{#if created}
+		<div class="created" role="status">
+			<img src={`data:image/svg+xml;base64,${btoa(created.qr_svg)}`} alt={t('QR code with the URL of the link')} width="180" height="180" />
+			<div>
+				<h3>{t('Link “{label}” has been created.', { label: created.link.label })}</h3>
+				<p>{t('The URL is shown only now; it is not stored. Scan it with the iPhone camera, or copy and send it.')}</p>
+				<input type="text" readonly value={created.url} onfocus={(e) => e.currentTarget.select()} aria-label={t('URL of the link')} />
+				<div class="row">
+					<button type="button" class="copy" onclick={copy}>{copied ? t('Copied') : t('Copy URL')}</button>
+					<button type="button" class="hide" onclick={() => (created = null)}>{t('Hide')}</button>
+				</div>
+			</div>
+		</div>
 	{/if}
 </section>
 
 <style>
-	.create {
+	section {
+		gap: 16px;
+		scroll-margin-top: 16px;
+	}
+	table {
+		min-width: 680px;
+	}
+	.new {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 18px;
+		border-radius: 14px;
+		background: var(--ground);
+	}
+	.inputs {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: flex-end;
-		margin-bottom: 0.5rem;
+		gap: 10px;
 	}
-	.create .label {
-		display: block;
-		font-size: 0.85rem;
-		font-weight: 600;
-		margin-bottom: 0.2rem;
+	.variant {
+		flex: 1 1 150px;
 	}
-	.grow {
-		flex: 1;
-		min-width: 14rem;
+	.whom {
+		flex: 2 1 220px;
 	}
-	.once {
-		margin: 0 0 0.45rem;
+	.valid {
+		flex: 1 1 120px;
 	}
+	/* The one moment the address is visible: dark, so that it cannot be overlooked. */
 	.created {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 1rem;
-		margin: 1rem 0;
-		padding: 1rem;
-		border: 1px solid var(--accent);
-		border-radius: 8px;
+		gap: 20px;
+		padding: 20px;
+		border-radius: 16px;
+		background: var(--ink);
+		color: #fff;
 	}
 	.created > div {
-		flex: 1;
-		min-width: 14rem;
+		flex: 1 1 260px;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.created h3 {
+		font-size: 18px;
+	}
+	.created p {
+		font-size: 14px;
+		color: #d9d9e3;
 	}
 	.created img {
 		background: #fff;
-		border-radius: 6px;
+		border-radius: 12px;
 	}
-	.created p {
-		margin: 0.25rem 0 0.6rem;
+	.created input {
+		background: #fff;
+		border-color: #fff;
+		font-family: var(--mono);
+		font-size: 13px;
 	}
-	.actions {
-		margin-top: 0.6rem;
+	.copy {
+		background: var(--g-network);
+		border-color: var(--g-network);
 	}
-	.table-wrap {
-		margin-top: 0.75rem;
+	.hide {
+		background: transparent;
+		border-color: #6b6b80;
+		color: #fff;
 	}
-	td {
-		white-space: nowrap;
+	.hide:hover:not(:disabled) {
+		border-color: #fff;
+		color: #fff;
+	}
+	.created :global(:focus-visible) {
+		outline-color: #fff;
 	}
 </style>

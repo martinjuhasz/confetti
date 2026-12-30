@@ -52,78 +52,138 @@
 	}
 </script>
 
-<h1>{t('API tokens')}</h1>
-
-{#if data.denied}
-	<p class="card" role="alert">{t('Please sign in.')}</p>
-{:else}
-	<p class="muted">
-		{t('A token lets a script or an agent use the API without signing in in a browser. It may do everything you may, except manage tokens.')}
-	</p>
-	<p class="muted">
-		{t('Whoever has a token can create links and thereby read every password. Hand it out as carefully as a password.')}
-	</p>
-
-	<form class="card row" onsubmit={create}>
-		<input
-			type="text"
-			bind:value={name}
-			maxlength="60"
-			placeholder={t('What the token is for, for example: homelab agent')}
-			aria-label={t('Name of the new token')}
-			required
-		/>
-		<button class="primary" disabled={busy || name.trim() === ''}>{t('Create token')}</button>
-	</form>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
-
-	{#if fresh}
-		<div class="card fresh" role="status">
-			<p><strong>{t('Token “{name}” created.', { name: fresh.name })}</strong> {t('Copy it now; it cannot be shown again.')}</p>
-			<div class="row">
-				<input type="text" readonly value={fresh.token} aria-label={t('The new token')} onfocus={(e) => e.currentTarget.select()} />
-				<button type="button" onclick={copy}>{copied ? t('Copied') : t('Copy')}</button>
-			</div>
-			<p class="help">{t('Send it with every request as the header:')} <code>Authorization: Bearer …</code></p>
-		</div>
-	{/if}
-
-	<div class="card table-wrap">
-		{#if tokens.length === 0}
-			<p class="muted">{t('No tokens yet.')}</p>
-		{:else}
-			<table>
-				<thead>
-					<tr><th>{t('Name')}</th><th>{t('Created')}</th><th>{t('Last used')}</th><th></th></tr>
-				</thead>
-				<tbody>
-					{#each tokens as token (token.id)}
-						<tr>
-							<td>{token.name}</td>
-							<td>{formatTime(token.created_at)}, {token.created_by}</td>
-							<td>{token.last_used_at ? formatTime(token.last_used_at) : t('never')}</td>
-							<td class="actions"><button class="danger" onclick={() => revoke(token)}>{t('Revoke')}</button></td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
+<div class="page">
+	<div class="intro">
+		<h1>{t('API tokens')}</h1>
+		{#if !data.denied}
+			<p>{t('A token lets a script or an agent use the API without signing in in a browser. It may do everything you may, except manage tokens.')}</p>
 		{/if}
 	</div>
-{/if}
+
+	{#if data.denied}
+		<p class="alert" role="alert">{t('Please sign in.')}</p>
+	{:else}
+		<p class="note" role="note">
+			{t('Whoever has a token can create links and thereby read every password. Hand it out as carefully as a password.')}
+		</p>
+
+		<section class="card">
+			<h2>{t('New token')}</h2>
+			<form class="create" onsubmit={create}>
+				<label class="field">
+					<span class="label">{t('What the token is for')}</span>
+					<input type="text" bind:value={name} maxlength="60" placeholder={t('for example: homelab agent')} required />
+				</label>
+				<button class="primary" disabled={busy || name.trim() === ''}>{t('Create token')}</button>
+			</form>
+			{#if error}<p class="field-error" role="alert">{error}</p>{/if}
+		</section>
+
+		{#if fresh}
+			<section class="fresh" role="status">
+				<h2>{t('Token “{name}” created', { name: fresh.name })}</h2>
+				<p>{t('Copy it now. It cannot be shown again.')}</p>
+				<div class="create">
+					<input type="text" readonly value={fresh.token} aria-label={t('The new token')} onfocus={(e) => e.currentTarget.select()} />
+					<button type="button" class="copy" onclick={copy}>{copied ? t('Copied') : t('Copy')}</button>
+				</div>
+				<p class="how">{t('Send it with every request as the header:')} <code>Authorization: Bearer …</code></p>
+			</section>
+		{/if}
+
+		<section class="card">
+			<h2>{t('Existing tokens')}</h2>
+			{#if tokens.length === 0}
+				<p class="muted">{t('No tokens yet.')}</p>
+			{:else}
+				<div class="table-wrap">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">{t('Name')}</th>
+								<th scope="col">{t('Created')}</th>
+								<th scope="col">{t('Last used')}</th>
+								<th scope="col"><span class="visually-hidden">{t('Action')}</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each tokens as token (token.id)}
+								<tr>
+									<th scope="row">{token.name}</th>
+									<td>{formatTime(token.created_at)}, {token.created_by}</td>
+									<td>{token.last_used_at ? formatTime(token.last_used_at) : t('never')}</td>
+									<td class="actions"><button class="small danger" onclick={() => revoke(token)}>{t('Revoke')}</button></td>
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+				<p class="help">{t('Revoking takes effect at once: whatever uses the token loses access.')}</p>
+			{/if}
+		</section>
+	{/if}
+</div>
 
 <style>
-	.row {
+	.page {
+		width: 100%;
+		max-width: 880px;
 		display: flex;
-		gap: 0.5rem;
+		flex-direction: column;
+		gap: 28px;
 	}
-	.row input {
-		flex: 1;
-		min-width: 0;
+	.intro {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		max-width: 680px;
+	}
+	.intro p {
+		font-size: 16px;
+		color: var(--muted);
+	}
+	.create {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 10px;
+	}
+	.create .field,
+	.create > input {
+		flex: 1 1 320px;
+		width: auto;
+	}
+	table {
+		min-width: 560px;
+	}
+	/* The one moment the token is visible: dark, so that it cannot be overlooked. */
+	.fresh {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		padding: 24px;
+		border-radius: 20px;
+		background: var(--ink);
+		color: #fff;
 	}
 	.fresh input {
-		font-family: ui-monospace, monospace;
+		border-color: #fff;
+		background: #fff;
+		font-family: var(--mono);
+		font-size: 14px;
 	}
-	.actions {
-		text-align: right;
+	.fresh .copy {
+		background: var(--g-network);
+		border-color: var(--g-network);
+	}
+	.fresh :global(:focus-visible) {
+		outline-color: #fff;
+	}
+	.how {
+		font-size: 14px;
+		color: #d9d9e3;
+	}
+	.how code {
+		color: #fff;
 	}
 </style>

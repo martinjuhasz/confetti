@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqliteConnection;
 
 use crate::{
     AppState, audit,
@@ -70,6 +70,11 @@ pub struct ProfileSummary {
     pub payload_count: i64,
     pub latest_version: Option<i64>,
     pub published_at: Option<i64>,
+    /// Kinds of the payloads of the draft, in their order.
+    pub kinds: Vec<String>,
+    pub variant_count: i64,
+    /// Links that still deliver: not revoked, not expired, not used up.
+    pub link_count: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +87,8 @@ pub struct PayloadOut {
     pub fields: Map<String, Value>,
     /// Names of the secrets that are set. The values leave the service only inside the finished profile.
     pub secrets: Vec<String>,
+    /// Placeholders this payload uses, also those inside its secrets.
+    pub placeholders: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,6 +124,9 @@ type SummaryRow = (
     Option<i64>,
     Option<String>,
     String,
+    Option<String>,
+    i64,
+    i64,
 );
 
 const SUMMARY_SQL: &str =
@@ -125,7 +135,14 @@ const SUMMARY_SQL: &str =
             (SELECT COUNT(*) FROM payloads x WHERE x.profile_id = p.id),
             (SELECT MAX(number) FROM profile_versions v WHERE v.profile_id = p.id),
             (SELECT MAX(published_at) FROM profile_versions v WHERE v.profile_id = p.id),
-            p.removal_date, p.consent_text
+            p.removal_date, p.consent_text,
+            (SELECT group_concat(kind) FROM
+                (SELECT kind FROM payloads x WHERE x.profile_id = p.id ORDER BY position, id)),
+            (SELECT COUNT(*) FROM variants a WHERE a.profile_id = p.id),
+            (SELECT COUNT(*) FROM download_links l
+              WHERE l.profile_id = p.id AND l.revoked_at IS NULL
+                AND l.expires_at > CAST(strftime('%s', 'now') AS INTEGER)
+                AND NOT (l.single_use AND l.use_count > 0))
      FROM profiles p";
 
 fn summary(row: SummaryRow) -> ProfileSummary {
@@ -143,6 +160,12 @@ fn summary(row: SummaryRow) -> ProfileSummary {
         published_at: row.10,
         removal_date: row.11,
         consent_text: row.12,
+        kinds: row
+            .13
+            .map(|kinds| kinds.split(',').map(str::to_owned).collect())
+            .unwrap_or_default(),
+        variant_count: row.14,
+        link_count: row.15,
     }
 }
 
@@ -290,20 +313,22 @@ pub(crate) async fn write_secrets(
     Ok(())
 }
 
-pub(crate) async fn read_detail(pool: &SqlitePool, id: i64) -> Result<ProfileDetail, ApiError> {
-    let mut conn = pool.acquire().await?;
+pub(crate) async fn read_detail(state: &AppState, id: i64) -> Result<ProfileDetail, ApiError> {
+    let mut conn = state.db.acquire().await?;
     let row: Option<SummaryRow> = sqlx::query_as(&format!("{SUMMARY_SQL} WHERE p.id = ?"))
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?;
     let summary = summary(row.ok_or(ApiError::NotFound)?);
     let (draft, ids) = load_draft(&mut conn, id).await?;
+    let secrets = load_secrets(&mut conn, &state.config.master_key, id).await?;
     let payloads = draft
         .payloads
         .into_iter()
         .zip(ids)
         .map(|(p, id)| PayloadOut {
             id,
+            placeholders: used_placeholders(&p, &secrets),
             uuid: p.uuid,
             title: payloads::kind(&p.kind)
                 .map(|k| k.title(&p.fields))
@@ -471,7 +496,7 @@ async fn create(
     let (id, _) = insert_profile(&mut conn, &state, &input).await?;
     drop(conn);
     audit::record(&user.name, Some((id, &input.name)), t("Profile created"));
-    Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
+    Ok((StatusCode::CREATED, Json(read_detail(&state, id).await?)))
 }
 
 async fn detail(
@@ -479,7 +504,7 @@ async fn detail(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> Result<Json<ProfileDetail>, ApiError> {
-    Ok(Json(read_detail(&state.db, id).await?))
+    Ok(Json(read_detail(&state, id).await?))
 }
 
 async fn update(
@@ -511,7 +536,7 @@ async fn update(
         Some((id, &input.name)),
         t("General settings changed"),
     );
-    Ok(Json(read_detail(&state.db, id).await?))
+    Ok(Json(read_detail(&state, id).await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -533,7 +558,7 @@ async fn archive(
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
-    let detail = read_detail(&state.db, id).await?;
+    let detail = read_detail(&state, id).await?;
     let text = if input.archived {
         t("Profile archived")
     } else {
@@ -654,7 +679,7 @@ async fn duplicate(
     );
     Ok((
         StatusCode::CREATED,
-        Json(read_detail(&state.db, new_id).await?),
+        Json(read_detail(&state, new_id).await?),
     ))
 }
 
@@ -727,7 +752,7 @@ async fn add_payload(
     )
     .await?;
     tx.commit().await?;
-    let detail = read_detail(&state.db, id).await?;
+    let detail = read_detail(&state, id).await?;
     let text = tf(
         "Payload added: {title}",
         &[("title", &kind.title(&checked.fields))],
@@ -776,7 +801,7 @@ async fn update_payload(
     .await?;
     touch(&mut tx, id).await?;
     tx.commit().await?;
-    let detail = read_detail(&state.db, id).await?;
+    let detail = read_detail(&state, id).await?;
     // Whether a password was set or removed is in the entry; the value never is.
     let template = match (checked.set.is_empty(), checked.clear.is_empty()) {
         (true, true) => "Payload changed: {title}",
@@ -804,7 +829,7 @@ async fn delete_payload(
     let (kind, fields) = deleted.ok_or(ApiError::NotFound)?;
     touch(&mut tx, id).await?;
     tx.commit().await?;
-    let detail = read_detail(&state.db, id).await?;
+    let detail = read_detail(&state, id).await?;
     let title = match (
         payloads::kind(&kind),
         serde_json::from_str::<Map<String, Value>>(&fields),
@@ -824,12 +849,8 @@ fn xml_response(bytes: Vec<u8>) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({ "xml": xml })))
 }
 
-/// A placeholder that occurs in the payloads but is not defined.
-fn unknown_placeholder(
-    draft: &Snapshot,
-    secrets: &SecretMap,
-    known: &[Variable],
-) -> Option<String> {
+/// The placeholders a payload uses in its fields and secrets, each once, in order of appearance.
+fn used_placeholders(payload: &PayloadData, secrets: &SecretMap) -> Vec<String> {
     fn texts<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
         match value {
             Value::String(s) => out.push(s),
@@ -838,17 +859,31 @@ fn unknown_placeholder(
         }
     }
     let mut all = Vec::new();
-    for payload in &draft.payloads {
-        // Files (objects with name and content) are left out.
-        payload.fields.values().for_each(|v| texts(v, &mut all));
-        if let Some(own) = secrets.get(&payload.uuid) {
-            all.extend(own.values().map(String::as_str));
+    // Files (objects with name and content) are left out.
+    payload.fields.values().for_each(|v| texts(v, &mut all));
+    if let Some(own) = secrets.get(&payload.uuid) {
+        all.extend(own.values().map(String::as_str));
+    }
+    let mut found: Vec<String> = Vec::new();
+    for key in all.into_iter().flat_map(payloads::placeholders) {
+        if !found.iter().any(|k| k == key) {
+            found.push(key.to_owned());
         }
     }
-    all.into_iter()
-        .flat_map(payloads::placeholders)
+    found
+}
+
+/// A placeholder that occurs in the payloads but is not defined.
+fn unknown_placeholder(
+    draft: &Snapshot,
+    secrets: &SecretMap,
+    known: &[Variable],
+) -> Option<String> {
+    draft
+        .payloads
+        .iter()
+        .flat_map(|payload| used_placeholders(payload, secrets))
         .find(|key| !known.iter().any(|v| v.key == *key))
-        .map(str::to_owned)
 }
 
 /// Records a fingerprint for each secret so that versions can be compared.
@@ -983,7 +1018,7 @@ async fn publish(
         ),
     };
     audit::record(&user.name, Some((id, &draft.name)), &text);
-    Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
+    Ok((StatusCode::CREATED, Json(read_detail(&state, id).await?)))
 }
 
 async fn preview_version(

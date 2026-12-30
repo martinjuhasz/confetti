@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- A new interface. Profiles are cards in the colour of what they mainly contain, and a profile is worked on in
+  three steps: payloads and placeholders, variants, publishing. Variants are a table that saves itself row by
+  row; the sign-in page and the API tokens got the same look. Fonts ship with the service.
+- Publishing shows what is different before it happens. The history lists the versions with their changes; the
+  interface offers the current version as a file, older ones remain available through the API.
+- A new profile starts with the name “New profile”, to be typed over. A `.mobileconfig` can be dropped onto the
+  overview to import it.
+- API: profile summaries carry `kinds`, `variant_count` and `link_count`; payload kinds carry a `group`; a
+  payload lists the `placeholders` it uses, also those inside its secrets.
+- The interface is light only for now; it no longer follows a dark system setting.
+
 ## 0.7.0
 
 - The group is optional. With `CONFETTI_OIDC_GROUP` set, only its members may sign in; without it, every account

@@ -514,6 +514,34 @@ async fn variants() {
         )
         .await;
     assert_eq!(created["link"]["variant"], "Robin");
+
+    // The list says what a profile holds, so that an overview needs no second request per profile.
+    let listed = portal.ok(Method::GET, "/api/profiles", None).await;
+    assert_eq!(listed[0]["kinds"], json!(["mail"]));
+    assert_eq!(listed[0]["variant_count"], 2);
+    assert_eq!(listed[0]["link_count"], 1);
+    // A payload names the placeholders it uses, also the one that sits in its password.
+    let detail = portal.ok(Method::GET, &path, None).await;
+    let mut used: Vec<&str> = detail["payloads"][0]["placeholders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| key.as_str().unwrap())
+        .collect();
+    used.sort_unstable();
+    assert_eq!(used, ["name", "password", "user"]);
+    for kind in portal
+        .ok(Method::GET, "/api/payload-kinds", None)
+        .await
+        .as_array()
+        .unwrap()
+    {
+        let group = kind["group"].as_str().unwrap();
+        assert!(
+            ["accounts", "network", "certificates", "device", "other"].contains(&group),
+            "{group}"
+        );
+    }
     let page = created["url"]
         .as_str()
         .unwrap()

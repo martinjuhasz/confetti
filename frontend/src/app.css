@@ -1,153 +1,467 @@
-/* Shared form and table styles. Colours come from the variables in the layout. */
+/* The look of conf:etti: colours, type and the shared pieces every page uses. */
+
+/* Fonts ship with the service; nothing is loaded from elsewhere. */
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 100 900;
+	src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+		U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Space Grotesk Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 300 700;
+	src: url('../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2')
+		format('woff2-variations');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+		U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Space Grotesk Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 300 700;
+	src: url('../node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-ext-wght-normal.woff2')
+		format('woff2-variations');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020,
+		U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+	color-scheme: light;
+	--ground: #f7f7fb;
+	--surface: #ffffff;
+	--ink: #1b1b28;
+	--muted: #5f6072;
+	--line: #e4e4ec;
+	--line-strong: #cfcfda;
+	--line-soft: #eeeef3;
+	--head: #fafafd;
+	--link: #4a3ab5;
+
+	/* The confetti: strong tones for small pieces, light ones for whole cards. */
+	--pink: #e93d82;
+	--teal: #12a594;
+	--blue: #3e63dd;
+	--violet: #8e4ec6;
+	--amber: #ffb224;
+	--g-accounts: #ffa3c4;
+	--g-network: #6fe0cb;
+	--g-certificates: #9db1ff;
+	--g-device: #c9b0f7;
+	--g-other: #ffcf5c;
+
+	--ok: #18794e;
+	--ok-bg: #e6f4ec;
+	--warn: #8a5200;
+	--warn-bg: #fff1d6;
+	--warn-line: #c77700;
+	--danger: #b3261e;
+	--danger-ink: #8c1d18;
+	--danger-bg: #fdecea;
+	--ph: #3b2a9e;
+	--ph-bg: #efeaff;
+
+	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
+	--mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+
+	font-family: var(--font);
+	line-height: 1.45;
+}
+body {
+	margin: 0;
+	background: var(--ground);
+	color: var(--ink);
+	font-size: 15px;
+}
+h1,
+h2,
+h3 {
+	font-family: var(--display);
+	letter-spacing: -0.01em;
+	margin: 0;
+}
+h1 {
+	font-size: clamp(30px, 5vw, 40px);
+	line-height: 1.1;
+}
+h2 {
+	font-size: 22px;
+	line-height: 1.2;
+}
+h3 {
+	font-size: 15px;
+}
+p {
+	margin: 0;
+}
+a {
+	color: var(--link);
+}
+a:hover {
+	color: var(--ink);
+}
+code,
+pre {
+	font-family: var(--mono);
+}
+
+/* Buttons. A plain <button> is the quiet kind; `.primary` is the one action a view is about. */
 button,
 .btn {
 	font: inherit;
-	padding: 0.4rem 0.9rem;
-	border-radius: 6px;
-	border: 1px solid var(--border);
+	font-size: 15px;
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 44px;
+	box-sizing: border-box;
+	padding: 0 18px;
+	border-radius: 12px;
+	border: 1px solid var(--line-strong);
 	background: var(--surface);
-	color: var(--text);
-	cursor: pointer;
+	color: var(--ink);
 	text-decoration: none;
-	display: inline-block;
+	cursor: pointer;
 }
 button:hover:not(:disabled),
 .btn:hover {
-	border-color: var(--muted);
+	border-color: var(--ink);
+	color: var(--ink);
 }
-button:disabled {
-	opacity: 0.5;
+button:disabled,
+.btn[aria-disabled='true'] {
+	opacity: 0.45;
 	cursor: not-allowed;
 }
-button.primary {
-	background: var(--accent);
-	border-color: var(--accent);
-	color: var(--accent-text);
-	font-weight: 600;
+button.primary,
+.btn.primary {
+	background: var(--ink);
+	border-color: var(--ink);
+	color: #fff;
+}
+button.primary:hover:not(:disabled),
+.btn.primary:hover {
+	background: #2d2d40;
+	color: #fff;
+}
+button.small,
+.btn.small {
+	min-height: 36px;
+	padding: 0 12px;
+	border-radius: 9px;
+	font-size: 13px;
+	white-space: nowrap;
 }
 button.danger {
 	color: var(--danger);
 }
+/* A button that reads as text: for the small actions inside a line. */
 button.link {
-	border: none;
+	min-height: 44px;
+	padding: 0 4px;
+	border: 0;
 	background: none;
-	padding: 0;
-	color: var(--accent);
+	color: var(--link);
+	font-size: 14px;
+	font-weight: 500;
+}
+button.link.danger {
+	color: var(--danger);
+	font-weight: 600;
+}
+button.link:hover:not(:disabled) {
+	color: var(--ink);
 	text-decoration: underline;
 }
+
 input[type='text'],
 input[type='password'],
 input[type='number'],
 input[type='email'],
 input[type='url'],
+input[type='date'],
 select,
 textarea {
 	font: inherit;
+	font-size: 15px;
 	width: 100%;
+	min-height: 44px;
 	box-sizing: border-box;
-	padding: 0.45rem 0.6rem;
-	border-radius: 6px;
-	border: 1px solid var(--border);
-	background: var(--bg);
-	color: var(--text);
+	padding: 0 12px;
+	border-radius: 10px;
+	border: 1px solid var(--line-strong);
+	background: var(--surface);
+	color: var(--ink);
+}
+textarea {
+	padding: 10px 12px;
+	line-height: 1.4;
+	resize: vertical;
+}
+input[type='file'] {
+	font: inherit;
+	font-size: 14px;
+	max-width: 100%;
+}
+input[type='checkbox'] {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin: 0;
+	accent-color: var(--ink);
+}
+input::placeholder,
+textarea::placeholder {
+	color: #8b8c9c;
+}
+input[readonly] {
+	background: var(--ground);
 }
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 button:focus-visible,
-a:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
+a:focus-visible,
+summary:focus-visible {
+	outline: 3px solid var(--blue);
+	outline-offset: 2px;
 }
 input[aria-invalid='true'],
-select[aria-invalid='true'] {
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
 	border-color: var(--danger);
 }
+
 label.field {
-	display: block;
-	margin-bottom: 0.9rem;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
 }
-label.field > span.label {
-	display: block;
-	font-size: 0.85rem;
+label.field > span.label,
+.label {
+	font-size: 14px;
 	font-weight: 600;
-	margin-bottom: 0.2rem;
 }
 label.check {
-	display: flex;
-	gap: 0.5rem;
-	align-items: baseline;
-	margin-bottom: 0.9rem;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	font-size: 14px;
 }
 .help {
 	display: block;
-	font-size: 0.8rem;
+	font-size: 13px;
 	color: var(--muted);
-	margin-top: 0.2rem;
 }
-.error {
+.muted {
+	color: var(--muted);
+}
+.error,
+.field-error {
 	color: var(--danger);
 }
 .field-error {
 	display: block;
-	font-size: 0.8rem;
-	color: var(--danger);
-	margin-top: 0.2rem;
+	font-size: 13px;
+	font-weight: 500;
 }
+/* A message across the page: something went wrong, or something worth knowing. */
+.alert {
+	padding: 12px 16px;
+	border-radius: 12px;
+	background: var(--danger-bg);
+	color: var(--danger-ink);
+	font-size: 14px;
+	font-weight: 500;
+}
+.note {
+	padding: 16px 20px;
+	border-radius: 16px;
+	background: var(--g-other);
+	font-weight: 500;
+}
+
 .row {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.5rem;
+	gap: 10px;
 	align-items: center;
 }
-.card + .card,
-section + section {
-	margin-top: 1.25rem;
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
 }
-h2 {
-	font-size: 1.1rem;
-	margin: 0 0 0.75rem;
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 24px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 18px;
 }
-h3 {
-	font-size: 0.95rem;
-	margin: 1.25rem 0 0.75rem;
-	padding-top: 0.75rem;
-	border-top: 1px solid var(--border);
+.card > header {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.card > header p,
+.lede {
+	font-size: 14px;
+	color: var(--muted);
+}
+/* Two columns that fold into one on a narrow screen: the work on the left, the rail on the right. */
+.split {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 28px;
+}
+.split > .main {
+	flex: 999 1 600px;
+	min-width: 0;
+}
+.split > .rail {
+	flex: 1 1 290px;
+	min-width: 0;
+}
+.rail .card {
+	padding: 22px;
+}
+.rail h2 {
+	font-size: 18px;
+}
+
+.pill {
+	display: inline-block;
+	white-space: nowrap;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: var(--line-soft);
+	color: var(--muted);
+	font-size: 13px;
+	font-weight: 600;
+}
+.pill.ok {
+	background: var(--ok-bg);
+	color: var(--ok);
+}
+.pill.warn {
+	background: var(--warn-bg);
+	color: var(--warn);
+}
+/* On a coloured card the pill is white and only the text carries the tone. */
+.pill.on-colour {
+	background: var(--surface);
+	color: var(--ink);
+}
+.pill.on-colour.ok {
+	color: var(--ok);
+}
+.pill.on-colour.warn {
+	color: var(--warn);
+}
+/* A placeholder as it is typed into a field. */
+.ph {
+	display: inline-flex;
+	align-items: center;
+	min-height: 28px;
+	padding: 0 10px;
+	border-radius: 8px;
+	background: var(--ph-bg);
+	color: var(--ph);
+	font-family: var(--mono);
+	font-size: 13px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.table-wrap {
+	overflow-x: auto;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--surface);
 }
 table {
 	width: 100%;
-	border-collapse: collapse;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 14px;
 }
 th,
 td {
 	text-align: left;
-	padding: 0.5rem 0.75rem;
-	border-bottom: 1px solid var(--border);
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--line-soft);
+	vertical-align: middle;
 }
-th {
-	font-size: 0.8rem;
+thead th {
+	padding: 12px;
+	background: var(--head);
+	border-bottom-color: var(--line);
+	font-size: 13px;
+	font-weight: 600;
 	color: var(--muted);
+}
+tbody th {
 	font-weight: 600;
 }
-tbody tr:last-child td {
-	border-bottom: none;
+tbody tr:last-child > * {
+	border-bottom: 0;
 }
-.table-wrap {
+td.actions {
+	text-align: right;
+}
+pre.xml {
+	margin: 0;
+	padding: 14px;
 	overflow-x: auto;
+	background: var(--ground);
+	border-radius: 12px;
+	font-size: 12.5px;
+	tab-size: 2;
 }
-.tag {
-	font-size: 0.75rem;
-	padding: 0.1rem 0.5rem;
-	border-radius: 999px;
-	border: 1px solid var(--border);
-	color: var(--muted);
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
 	white-space: nowrap;
 }
-.tag.warn {
-	border-color: #b7791f;
-	color: #b7791f;
-}
-.tag.ok {
-	border-color: #2f855a;
-	color: #2f855a;
+
+@media (prefers-reduced-motion: no-preference) {
+	button,
+	.btn,
+	input,
+	select,
+	textarea {
+		transition:
+			border-color 0.12s,
+			background-color 0.12s;
+	}
 }

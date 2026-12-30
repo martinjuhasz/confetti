@@ -259,7 +259,7 @@ async fn set_variables(
         .await?;
     tx.commit().await?;
 
-    let detail = profiles::read_detail(&state.db, id).await?;
+    let detail = profiles::read_detail(&state, id).await?;
     let names: Vec<&str> = clean.iter().map(|v| v.key.as_str()).collect();
     let text = match names.is_empty() {
         true => t("Placeholders removed").to_owned(),
@@ -403,7 +403,7 @@ async fn create(
     let mut tx = state.db.begin().await?;
     let (_, name) = write(&mut tx, &state, id, None, &input).await?;
     tx.commit().await?;
-    let detail = profiles::read_detail(&state.db, id).await?;
+    let detail = profiles::read_detail(&state, id).await?;
     audit::record(
         &user.name,
         Some((id, &detail.summary.name)),
@@ -421,7 +421,7 @@ async fn update(
     let mut tx = state.db.begin().await?;
     let (_, name) = write(&mut tx, &state, id, Some(variant_id), &input).await?;
     tx.commit().await?;
-    let detail = profiles::read_detail(&state.db, id).await?;
+    let detail = profiles::read_detail(&state, id).await?;
     // The entry says whether a secret value was among them; never the value itself.
     let text = match input
         .secrets
@@ -451,7 +451,7 @@ async fn remove(
             .fetch_optional(&state.db)
             .await?;
     let (name,) = row.ok_or(ApiError::NotFound)?;
-    let detail = profiles::read_detail(&state.db, id).await?;
+    let detail = profiles::read_detail(&state, id).await?;
     audit::record(
         &user.name,
         Some((id, &detail.summary.name)),

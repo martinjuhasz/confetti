@@ -48,7 +48,8 @@ Messages are in the language of the instance; `error` and `field` are stable.
 
 ## Payload kinds: the field reference
 
-`GET /api/payload-kinds` describes every kind conf:etti has a form for: its `id`, and per field the `key`, the
+`GET /api/payload-kinds` describes every kind conf:etti has a form for: its `id`, its `group` (`accounts`,
+`network`, `certificates`, `device` or `other`), and per field the `key`, the
 input type with its options or limits, whether it is required, its default and the condition under which it
 applies (`show_if`). This is the reference for what `fields` and `secrets` of a payload may contain. Read it
 instead of guessing: it is generated from the same definitions that validate the input.
@@ -87,9 +88,9 @@ completed later.
 
 | Method and path | Purpose |
 |---|---|
-| `GET /profiles` | All profiles, as summaries |
+| `GET /profiles` | All profiles, as summaries. Each names the `kinds` of its payloads and counts its variants (`variant_count`) and the links that still deliver (`link_count`) |
 | `POST /profiles` | Create. Body: `name`, optional `description`, `organization`, `consent_text`, `removal_date` (`YYYY-MM-DD`) |
-| `GET /profiles/{id}` | The profile: general settings, draft payloads, placeholders, variants, versions |
+| `GET /profiles/{id}` | The profile: general settings, draft payloads, placeholders, variants, versions. Each payload lists the `placeholders` it uses, also those inside its secrets |
 | `PUT /profiles/{id}` | Change the general settings (same body as create) |
 | `DELETE /profiles/{id}` | Delete. Only while nothing has been published |
 | `POST /profiles/{id}/archive` | Archive a published profile; its links stop working |

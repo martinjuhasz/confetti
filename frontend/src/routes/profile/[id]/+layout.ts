@@ -1,8 +1,8 @@
 import { api, ApiError, type KindSpec, type Profile } from '#lib';
 import { t } from '#lib/i18n.js';
-import type { PageLoad } from './$types';
+import type { LayoutLoad } from './$types';
 
-export const load: PageLoad = async ({ fetch, params }) => {
+export const load: LayoutLoad = async ({ fetch, params }) => {
 	try {
 		const [profile, kinds] = await Promise.all([
 			api<Profile>(`/profiles/${params.id}`, undefined, fetch),

@@ -28,6 +28,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "exchange",
             label: "Exchange account",
             category: "Accounts",
+            group: "accounts",
             notice: None,
             summary: "host",
             payload_type: "com.apple.eas.account",
@@ -82,6 +83,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "ldap",
             label: "Directory (LDAP)",
             category: "Accounts",
+            group: "accounts",
             notice: None,
             summary: "description",
             payload_type: "com.apple.ldap.account",
@@ -119,6 +121,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "google",
             label: "Google account",
             category: "Accounts",
+            group: "accounts",
             notice: Some(
                 "Only adds the account. The password is entered at Google during setup on the device.",
             ),
@@ -137,6 +140,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "wifi_enterprise",
             label: "Wi-Fi with sign-in (802.1X)",
             category: "Network",
+            group: "network",
             notice: Some(
                 "For networks where everyone signs in with their own user name or certificate. \
                  Without details about the server certificate, the device asks on first connection whether to trust the server.",
@@ -220,6 +224,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "vpn_ikev2",
             label: "VPN (IKEv2)",
             category: "Network",
+            group: "network",
             notice: None,
             summary: "name",
             payload_type: "com.apple.vpn.managed",
@@ -282,6 +287,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "vpn_ipsec",
             label: "VPN (IPsec, Cisco)",
             category: "Network",
+            group: "network",
             notice: None,
             summary: "name",
             payload_type: "com.apple.vpn.managed",
@@ -326,6 +332,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "vpn_l2tp",
             label: "VPN (L2TP)",
             category: "Network",
+            group: "network",
             notice: None,
             summary: "name",
             payload_type: "com.apple.vpn.managed",
@@ -356,6 +363,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "wireguard",
             label: "VPN (WireGuard)",
             category: "Network",
+            group: "network",
             notice: Some(
                 "Needs the “WireGuard” app from the App Store on the device. Without the app the connection has no effect.",
             ),
@@ -390,6 +398,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "dns",
             label: "Encrypted DNS",
             category: "Network",
+            group: "network",
             notice: Some(
                 "Applies to the whole device unless a VPN sets its own DNS servers. \
                  Apple marked this kind as deprecated with iOS 27; it still works.",
@@ -427,6 +436,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "apn",
             label: "Cellular (APN)",
             category: "Network",
+            group: "network",
             notice: Some(
                 "Replaces the carrier’s access point for cellular data. With wrong values \
                  the device can no longer go online on the move until the profile is removed.",
@@ -455,6 +465,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "passcode",
             label: "Passcode policy",
             category: "Device",
+            group: "device",
             notice: Some(
                 "If the current passcode does not meet the rules, the device asks for a new one after installation. \
                  Apple marked this kind as deprecated with iOS 27; it still works.",
@@ -490,6 +501,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "restrictions",
             label: "Restrictions",
             category: "Device",
+            group: "device",
             notice: Some(
                 "Only the part that also applies without supervision. A cleared checkbox blocks the feature \
                  for as long as the profile is installed.",
@@ -549,6 +561,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "font",
             label: "Font",
             category: "Device",
+            group: "device",
             notice: None,
             summary: "font",
             payload_type: "com.apple.font",
@@ -573,6 +586,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "airprint",
             label: "Printer (AirPrint)",
             category: "Device",
+            group: "device",
             notice: Some("For printers the device does not find on the network by itself."),
             summary: "host",
             payload_type: "com.apple.airprint",
@@ -598,6 +612,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             id: "raw",
             label: "Custom payload (XML)",
             category: "Other",
+            group: "other",
             notice: Some(
                 "For kinds without a form of their own. conf:etti only checks that the XML can be read, not that the device accepts it. \
                  conf:etti sets PayloadIdentifier and PayloadUUID itself so that a new version replaces the old one.",
