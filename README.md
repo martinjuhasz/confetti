@@ -67,21 +67,10 @@ That is the point: no Apple Business account, no push certificate, no supervisio
 
 ## Screenshots
 
-A profile is worked on in three steps. First the payloads, with placeholders for whatever differs per person:
+A payload is a form. What differs per person goes into a field as a placeholder, and each variant brings its
+own value for it:
 
-![Payloads of a profile and its placeholders](docs/screenshots/payloads.jpg)
-
-Then one variant per person or device, with a value for every placeholder:
-
-![Variants as a table, one row per person](docs/screenshots/variants.jpg)
-
-Publishing shows what is different before it happens:
-
-![Publishing the next version, with the changes since the last one](docs/screenshots/publish.jpg)
-
-A link opens the install page on the device:
-
-<img src="docs/screenshots/install.jpg" width="300" alt="The install page on an iPhone, with the steps to install the profile">
+![A CalDAV payload with a placeholder as user name, next to the placeholders of the profile](docs/screenshots/payloads.jpg)
 
 ## How it works
 
