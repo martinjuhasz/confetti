@@ -298,14 +298,17 @@
 		flex-direction: column;
 		gap: 14px;
 	}
+	/* With many tiles the status moves to a line of its own. */
 	.head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 	}
 	.tiles {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		min-width: 0;

@@ -6,6 +6,7 @@
   does not use the incoming password from the profile for outgoing mail, so the profile now contains it for both
   servers. Published versions stay as they are: change something in an affected profile, publish it again and
   reinstall it.
+- On the overview, the icons of a profile with many payloads no longer cover its status.
 
 ## 0.11.0
 
