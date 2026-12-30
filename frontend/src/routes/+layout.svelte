@@ -30,7 +30,7 @@
 
 	const nav = [
 		{ href: '/', label: t('Profiles') },
-		{ href: '/audit', label: t('Audit log') }
+		{ href: '/tokens', label: t('API tokens') }
 	];
 </script>
 

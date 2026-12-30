@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+- API tokens: created in the interface, sent as `Authorization: Bearer …`. See [docs/API.md](docs/API.md).
+- The audit log is no longer stored. Its entries are log lines under the target `mopo::audit`; the page
+  `/audit` and `GET /api/audit` are gone.
+- **Breaking:** the database schema was started afresh as a single migration. A database of an earlier
+  version cannot be opened; start with an empty data directory.
 
 - The code base, interface and documentation are in English. German is available with `MOPO_LANG=de`.
   An existing German instance keeps its language only with that setting.

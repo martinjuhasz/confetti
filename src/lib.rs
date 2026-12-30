@@ -15,6 +15,7 @@ pub mod payloads;
 pub mod profiles;
 pub mod render;
 pub mod session;
+pub mod tokens;
 pub mod users;
 pub mod variants;
 
@@ -67,6 +68,7 @@ pub fn app(state: AppState) -> Router {
         .merge(variants::routes())
         .merge(diff::routes())
         .merge(import::routes())
+        .merge(tokens::routes())
         .fallback(|| async { ApiError::NotFound });
 
     Router::new()

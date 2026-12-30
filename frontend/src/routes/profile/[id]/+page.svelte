@@ -375,7 +375,6 @@
 				<button class="danger" onclick={remove}>{t('Delete')}</button>
 			{/if}
 		</div>
-		<p class="help"><a href={`/audit?profile=${profile.id}`}>{t('View the audit log of this profile')}</a></p>
 		<p class="help">
 			{t('Duplicating copies the draft including passwords into an independent profile.')}
 			{#if profile.versions.length > 0}{t('A published profile can be archived but not deleted.')}{/if}

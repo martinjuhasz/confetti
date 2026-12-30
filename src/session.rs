@@ -12,6 +12,7 @@ use crate::{
     AppState,
     db::now,
     error::ApiError,
+    tokens,
     users::{self, User},
 };
 
@@ -115,19 +116,45 @@ pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// The signed-in user. Without a valid session the request ends with 401.
+/// Whoever makes the request: a signed-in user, or the user an API token acts as.
+/// Without a valid session or token the request ends with 401.
 pub struct CurrentUser(pub User);
+
+/// A user with a browser session. For what a token must not do: managing tokens.
+pub struct SessionUser(pub User);
+
+async fn session_user(parts: &Parts, state: &AppState) -> Result<User, ApiError> {
+    let token = cookie_value(&parts.headers, &state.cookies.session_name())
+        .ok_or(ApiError::Unauthorized)?;
+    users::by_session(&state.db, &hash_token(&token))
+        .await?
+        .ok_or(ApiError::Unauthorized)
+}
+
+impl FromRequestParts<AppState> for SessionUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        // A request that presents a token is a token request, even if a cookie came along.
+        if tokens::bearer(&parts.headers).is_some() {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(Self(session_user(parts, state).await?))
+    }
+}
 
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let token = cookie_value(&parts.headers, &state.cookies.session_name())
-            .ok_or(ApiError::Unauthorized)?;
-        let user = users::by_session(&state.db, &hash_token(&token))
-            .await?
-            .ok_or(ApiError::Unauthorized)?;
-        Ok(Self(user))
+        // A wrong token is an error, not a reason to fall back to the cookie.
+        if let Some(token) = tokens::bearer(&parts.headers) {
+            return tokens::user_by_token(&state.db, token)
+                .await?
+                .map(Self)
+                .ok_or(ApiError::Unauthorized);
+        }
+        Ok(Self(session_user(parts, state).await?))
     }
 }
 

@@ -77,7 +77,7 @@ async fn healthz_answers_with_security_headers() {
 #[tokio::test]
 async fn without_session_401() {
     let (app, _) = setup().await;
-    for path in ["/api/me", "/api/profiles", "/api/audit"] {
+    for path in ["/api/me", "/api/profiles", "/api/tokens"] {
         let (status, _, body) = send(&app, get(path, None)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         assert!(body.contains("unauthorized"));
@@ -114,16 +114,16 @@ async fn expired_session_is_not_valid() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// The former user list and everything for readers no longer exist.
+/// Removed parts of the API stay removed: readers, grants and the stored audit log.
 #[tokio::test]
-async fn reader_endpoints_are_gone() {
+async fn removed_endpoints_are_gone() {
     let (app, pool) = setup().await;
     let cookie = login_as(&pool, "alex").await;
     for path in [
         "/api/users",
         "/api/shared",
-        "/api/shared/1/download",
         "/api/profiles/1/grants",
+        "/api/audit",
     ] {
         let (status, _, _) = send(&app, get(path, Some(&cookie))).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
@@ -205,43 +205,6 @@ async fn unknown_api_paths_are_404_and_not_the_interface() {
     let (status, _, body) = send(&app, get("/api/does-not-exist", None)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(body.contains("not_found"));
-}
-
-/// The switch to "admins only" must not leave a former reader with an admin session.
-#[tokio::test]
-async fn migration_removes_readers_and_their_sessions() {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    for sql in [
-        "PRAGMA foreign_keys = ON",
-        include_str!("../migrations/0001_init.sql"),
-        include_str!("../migrations/0002_profiles.sql"),
-        include_str!("../migrations/0003_delivery.sql"),
-        include_str!("../migrations/0004_profile_options.sql"),
-        include_str!("../migrations/0005_variants.sql"),
-        "INSERT INTO users (id, subject, name, role, created_at, last_login_at) VALUES
-            (1, 'a', 'Boss', 'admin', 0, 0), (2, 'l', 'Reader', 'reader', 0, 0);
-         INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES
-            ('ha', 1, 0, 9999999999), ('hl', 2, 0, 9999999999);
-         INSERT INTO profiles (id, name, identifier, uuid, created_at, updated_at) VALUES (1, 'P', 'i', 'u', 0, 0);
-         INSERT INTO profile_grants (profile_id, user_id) VALUES (1, 2);",
-        include_str!("../migrations/0006_admins_only.sql"),
-    ] {
-        sqlx::raw_sql(sql).execute(&pool).await.unwrap();
-    }
-    let users: Vec<(String,)> = sqlx::query_as("SELECT name FROM users")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-    assert_eq!(users, [("Boss".to_owned(),)]);
-    let sessions: Vec<(String,)> = sqlx::query_as("SELECT token_hash FROM sessions")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-    assert_eq!(sessions, [("ha".to_owned(),)]);
 }
 
 /// The interface asks for language and version before anyone is signed in.

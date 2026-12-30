@@ -14,5 +14,6 @@ answer as soon as possible.
   links, and revoke links you no longer need.
 - Profiles contain passwords in clear text by design of the format. Anyone with the unlocked device and the
   downloaded file can read them.
+- An API token is a full admin access without a browser. Create one per purpose and revoke what is unused.
 - Keep the master key out of the data directory and out of version control.
 - Everyone in the admin group can create links for every profile. Keep that group small.

@@ -1,10 +1,10 @@
-//! Path A: download links, the install page and the audit log.
+//! Download links, the install page and API tokens.
 
 mod common;
 
 use axum::http::{Method, StatusCode};
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// A published profile with a mail account including its password.
 async fn published(portal: &Portal, name: &str) -> i64 {
@@ -117,13 +117,11 @@ async fn link_serves_page_and_file_without_login() {
     let (_, file) = device(&portal, &format!("{page}/profile.mobileconfig")).await;
     assert!(file.contains("Version 2 of "));
 
-    // The token is stored nowhere in the database, not even in the audit log.
-    let stored: Vec<(String,)> = sqlx::query_as(
-        "SELECT token_hash FROM download_links UNION ALL SELECT text FROM audit_log",
-    )
-    .fetch_all(&portal.pool)
-    .await
-    .unwrap();
+    // The token itself is stored nowhere in the database.
+    let stored: Vec<(String,)> = sqlx::query_as("SELECT token_hash FROM download_links")
+        .fetch_all(&portal.pool)
+        .await
+        .unwrap();
     assert!(stored.iter().all(|(text,)| !text.contains(token)));
 
     // Unknown, revoked, expired, archived: no file.
@@ -209,57 +207,116 @@ async fn single_use_link_is_valid_for_exactly_one_download() {
     );
 }
 
+/// An API token does what a session does, from creating a profile to a link, but cannot manage tokens.
 #[tokio::test]
-async fn audit_log_names_actions_but_no_secrets() {
+async fn api_token_drives_the_whole_flow() {
     let portal = setup().await;
-    let id = published(&portal, "Mail").await;
-    let (link_id, page) = new_link(&portal, id, false).await;
-    device(&portal, &format!("{page}/profile.mobileconfig")).await;
-    portal.download(id, 1).await;
-    portal
+    let created = portal
         .ok(
-            Method::DELETE,
-            &format!("/api/profiles/{id}/links/{link_id}"),
-            None,
+            Method::POST,
+            "/api/tokens",
+            Some(json!({ "name": "Homelab agent" })),
         )
         .await;
-    let fresh = portal.new_profile("Trial").await;
-    portal
-        .ok(Method::DELETE, &format!("/api/profiles/{fresh}"), None)
-        .await;
+    let token = created["token"].as_str().unwrap();
+    assert!(token.starts_with("mopo_"));
+    assert_eq!(created["tokens"][0]["name"], "Homelab agent");
+    assert_eq!(created["tokens"][0]["last_used_at"], Value::Null);
+    // Only the hash is stored, and listing never returns the token.
+    let stored: Vec<(String,)> = sqlx::query_as("SELECT token_hash FROM api_tokens")
+        .fetch_all(&portal.pool)
+        .await
+        .unwrap();
+    assert!(stored.iter().all(|(hash,)| hash != token));
+    let listed = portal.ok(Method::GET, "/api/tokens", None).await;
+    assert!(!listed.to_string().contains(token));
 
-    let log = portal.ok(Method::GET, "/api/audit", None).await;
-    let texts: Vec<(&str, &str)> = log
-        .as_array()
-        .unwrap()
-        .iter()
-        .rev()
-        .map(|e| (e["actor"].as_str().unwrap(), e["text"].as_str().unwrap()))
-        .collect();
-    let expected = [
-        ("admin", "Profile created"),
-        ("admin", "Payload added: Mail account: Private"),
-        ("admin", "Version 1 published"),
-        ("admin", "Link “Robin's iPhone” created, valid until "),
+    let bearer = format!("Bearer {token}");
+    let call = async |method: Method, path: &str, body: Option<Value>| {
+        let (status, bytes) = portal.raw(method, path, Some(&bearer), body).await;
         (
-            "Device (link)",
-            "Version 1 downloaded via link “Robin's iPhone”",
-        ),
-        ("admin", "Version 1 downloaded as a file"),
-        ("admin", "Link “Robin's iPhone” revoked"),
-        ("admin", "Profile created"),
-        ("admin", "Profile “Trial” deleted"),
-    ];
-    assert_eq!(texts.len(), expected.len(), "{texts:?}");
-    for ((actor, text), (want_actor, want_text)) in texts.iter().zip(expected) {
-        assert_eq!(*actor, want_actor);
-        assert!(text.starts_with(want_text), "{text}");
-    }
-    assert!(!log.to_string().contains(PASSWORD));
+            status,
+            serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+        )
+    };
 
-    // Filtered by profile, the entries of the other profile are missing.
-    let only = portal
-        .ok(Method::GET, &format!("/api/audit?profile_id={id}"), None)
+    let (status, me) = call(Method::GET, "/api/me", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["name"], "API token “Homelab agent”");
+
+    let (status, profile) = call(
+        Method::POST,
+        "/api/profiles",
+        Some(json!({ "name": "Home Wi-Fi" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = profile["id"].as_i64().unwrap();
+    let (status, _) = call(
+        Method::POST,
+        &format!("/api/profiles/{id}/payloads"),
+        Some(json!({ "kind": "wifi", "fields": { "ssid": "Example Net", "encryption": "None" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(
+        Method::POST,
+        &format!("/api/profiles/{id}/publish"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, link) = call(
+        Method::POST,
+        &format!("/api/profiles/{id}/links"),
+        Some(json!({ "label": "Phone", "hours": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert!(link["url"].as_str().unwrap().starts_with(ORIGIN));
+
+    let listed = portal.ok(Method::GET, "/api/tokens", None).await;
+    assert!(listed[0]["last_used_at"].is_i64());
+
+    // A token cannot list, create or revoke tokens.
+    let token_id = listed[0]["id"].as_i64().unwrap();
+    for (method, path, body) in [
+        (Method::GET, "/api/tokens".to_owned(), None),
+        (
+            Method::POST,
+            "/api/tokens".to_owned(),
+            Some(json!({ "name": "Successor" })),
+        ),
+        (Method::DELETE, format!("/api/tokens/{token_id}"), None),
+    ] {
+        let (status, _) = call(method, &path, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+
+    // Wrong tokens are turned away, also when a valid session cookie could have been used instead.
+    for wrong in ["Bearer mopo_wrong", "Bearer ", "Bearer something-else"] {
+        let (status, _) = portal
+            .raw(Method::GET, "/api/profiles", Some(wrong), None)
+            .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{wrong}");
+    }
+
+    // After revoking, the token is worthless.
+    portal
+        .ok(Method::DELETE, &format!("/api/tokens/{token_id}"), None)
         .await;
-    assert_eq!(only.as_array().unwrap().len(), 7);
+    let (status, _) = call(Method::GET, "/api/profiles", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn token_needs_a_name() {
+    let portal = setup().await;
+    for name in ["", "   ", &"x".repeat(61)] {
+        let (status, body) = portal
+            .call(Method::POST, "/api/tokens", Some(json!({ "name": name })))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{name}");
+        assert_eq!(body["fields"][0]["field"], "name");
+    }
 }

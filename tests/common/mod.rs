@@ -68,8 +68,13 @@ impl Portal {
             .method(method)
             .uri(path)
             .header(header::ORIGIN, ORIGIN);
+        // A value starting with "Bearer " is sent as an API token instead of a cookie.
         if let Some(cookie) = cookie {
-            request = request.header(header::COOKIE, cookie);
+            request = if cookie.starts_with("Bearer ") {
+                request.header(header::AUTHORIZATION, cookie)
+            } else {
+                request.header(header::COOKIE, cookie)
+            };
         }
         let request = match body {
             Some(body) => request

@@ -265,13 +265,7 @@ async fn set_variables(
         true => t("Placeholders removed").to_owned(),
         false => tf("Placeholders set: {names}", &[("names", &names.join(", "))]),
     };
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        &text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), &text);
     Ok(Json(detail))
 }
 
@@ -411,12 +405,10 @@ async fn create(
     tx.commit().await?;
     let detail = profiles::read_detail(&state.db, id).await?;
     audit::record(
-        &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
         &tf("Variant created: {name}", &[("name", &name)]),
-    )
-    .await;
+    );
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -442,13 +434,7 @@ async fn update(
         ),
         false => tf("Values of the variant changed: {name}", &[("name", &name)]),
     };
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        &text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), &text);
     Ok(Json(detail))
 }
 
@@ -467,11 +453,9 @@ async fn remove(
     let (name,) = row.ok_or(ApiError::NotFound)?;
     let detail = profiles::read_detail(&state.db, id).await?;
     audit::record(
-        &state.db,
         &user.name,
         Some((id, &detail.summary.name)),
         &tf("Variant removed: {name}", &[("name", &name)]),
-    )
-    .await;
+    );
     Ok(Json(detail))
 }

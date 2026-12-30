@@ -54,7 +54,9 @@ That is the point: no Apple Business account, no push certificate, no supervisio
   opens an install page that walks through the steps on the device.
 - **Secrets at rest.** Passwords, private keys and the finished file of every version are encrypted with
   XChaCha20-Poly1305. The API never returns them; they exist in clear text only inside the downloaded profile.
-- **Audit log** of changes, publications, links and downloads, without passwords and without link tokens.
+- **API with tokens**, so that a script or an agent can set up and maintain profiles. See [docs/API.md](docs/API.md).
+- **Audit trail in the log:** one line per change, publication, link and download, without passwords and
+  without link tokens.
 - **English and German** interface.
 
 ## How it works
@@ -120,7 +122,7 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
 | `MOPO_LANG` | Language of the interface, install pages and audit entries: `en` or `de` | `en` |
 | `MOPO_LISTEN` | Address and port | `0.0.0.0:8080` |
 | `MOPO_DATA_DIR` | Directory for the database | `./data` |
-| `MOPO_LOG` | Log level | `info` |
+| `MOPO_LOG` | Log level, optionally per target: `warn,mopo::audit=info` shows only warnings and the audit trail | `info` |
 
 ## Security model
 
@@ -131,7 +133,22 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
   and shown exactly once when the link is created.
 - **The master key** comes from the environment and is never written to the database. If it does not match the
   database, the service refuses to start. Without it the stored secrets are lost.
-- **Changing requests** are accepted from the service's own origin only.
+- **API tokens** are created in the interface, shown once and stored as hashes. A token may do everything
+  its creator may, except manage tokens. Whoever has one can create links and thereby read every password.
+- **Changing requests** from a browser are accepted from the service's own origin only.
+
+## Automation
+
+Everything the interface does is available through a JSON API. Create a token under “API tokens”, hand it to
+your script or agent, and point it at [docs/API.md](docs/API.md): it lists the endpoints, shows a complete run
+from an empty profile to a link, and explains how to read the field reference from `/api/payload-kinds`.
+
+```bash
+curl -s -H "Authorization: Bearer $MOPO_TOKEN" https://mopo.example.org/api/profiles
+```
+
+A sensible split: the agent builds the profiles, and you enter the passwords in the interface. A payload can
+be created without its password and completed later, so the agent never needs to see one.
 
 ## Operations
 
@@ -172,7 +189,7 @@ cargo clippy --all-targets -- -D warnings
 | `src/profiles.rs` | Profiles, drafts, versions: storage and API. |
 | `src/variants.rs`, `src/diff.rs`, `src/import.rs` | Variants, version comparison, import. |
 | `src/delivery.rs` | Links and the install page. |
-| `src/auth.rs`, `src/session.rs`, `src/users.rs` | OpenID Connect sign-in and sessions. |
+| `src/auth.rs`, `src/session.rs`, `src/users.rs`, `src/tokens.rs` | OpenID Connect sign-in, sessions and API tokens. |
 | `src/crypto.rs` | Encryption of secrets with the master key. |
 | `src/i18n.rs`, `src/i18n/` | Translation helper and the German texts of the backend. |
 | `frontend/` | SvelteKit single-page app; German texts in `frontend/src/lib/de.ts`. |

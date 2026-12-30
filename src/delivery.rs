@@ -28,7 +28,6 @@ pub fn api_routes() -> Router<AppState> {
     Router::new()
         .route("/profiles/{id}/links", get(list_links).post(create_link))
         .route("/profiles/{id}/links/{link_id}", delete(revoke_link))
-        .route("/audit", get(audit::list))
 }
 
 /// Pages for devices, without sign-in.
@@ -250,7 +249,7 @@ async fn create_link(
     } else {
         tf("Link “{label}” created, valid until {date}", &args)
     };
-    audit::record(&state.db, &user.name, Some((id, &name)), &text).await;
+    audit::record(&user.name, Some((id, &name)), &text);
     Ok((
         StatusCode::CREATED,
         Json(json!({ "link": link(row), "url": url, "qr_svg": qr })),
@@ -274,12 +273,10 @@ async fn revoke_link(
     .await?;
     let (label,) = row.ok_or(ApiError::NotFound)?;
     audit::record(
-        &state.db,
         &user.name,
         Some((id, &name)),
         &tf("Link “{label}” revoked", &[("label", &label)]),
-    )
-    .await;
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -532,11 +529,9 @@ async fn link_download(State(state): State<AppState>, Path(token): Path<String>)
         &[("number", &link.file.number), ("label", &link.label)],
     );
     audit::record(
-        &state.db,
         t("Device (link)"),
         Some((link.profile_id, &link.file.profile_name)),
         &text,
-    )
-    .await;
+    );
     link.file.into_response()
 }

@@ -551,15 +551,13 @@ async fn import(
 
     let raw = report.iter().filter(|r| r.mode == "raw").count();
     audit::record(
-        &state.db,
         &user.name,
         Some((id, &name)),
         &tf(
             "Imported from file: {count} payloads, {raw} of them unchanged as XML",
             &[("count", &report.len()), ("raw", &raw)],
         ),
-    )
-    .await;
+    );
     let detail = profiles::read_detail(&state.db, id).await?;
     Ok((
         StatusCode::CREATED,

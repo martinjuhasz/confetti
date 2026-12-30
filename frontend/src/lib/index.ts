@@ -164,13 +164,12 @@ export interface CreatedLink {
 	qr_svg: string;
 }
 
-export interface AuditEntry {
+export interface ApiToken {
 	id: number;
-	at: number;
-	actor: string;
-	profile_id: number | null;
-	profile_name: string | null;
-	text: string;
+	name: string;
+	created_by: string;
+	created_at: number;
+	last_used_at: number | null;
 }
 
 export interface FieldProblem {

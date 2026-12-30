@@ -470,13 +470,7 @@ async fn create(
     let mut conn = state.db.acquire().await?;
     let (id, _) = insert_profile(&mut conn, &state, &input).await?;
     drop(conn);
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &input.name)),
-        t("Profile created"),
-    )
-    .await;
+    audit::record(&user.name, Some((id, &input.name)), t("Profile created"));
     Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
 }
 
@@ -513,12 +507,10 @@ async fn update(
         return Err(ApiError::NotFound);
     }
     audit::record(
-        &state.db,
         &user.name,
         Some((id, &input.name)),
         t("General settings changed"),
-    )
-    .await;
+    );
     Ok(Json(read_detail(&state.db, id).await?))
 }
 
@@ -547,13 +539,7 @@ async fn archive(
     } else {
         t("Profile restored")
     };
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), text);
     Ok(Json(detail))
 }
 
@@ -585,12 +571,10 @@ async fn delete(
     tx.commit().await?;
     // Without a profile ID: the row is gone, the name stays readable in the entry.
     audit::record(
-        &state.db,
         &user.name,
         None,
         &tf("Profile “{name}” deleted", &[("name", &name)]),
-    )
-    .await;
+    );
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -664,12 +648,10 @@ async fn duplicate(
     }
     tx.commit().await?;
     audit::record(
-        &state.db,
         &user.name,
         Some((new_id, &input.name)),
         &tf("Created as a copy of “{name}”", &[("name", &draft.name)]),
-    )
-    .await;
+    );
     Ok((
         StatusCode::CREATED,
         Json(read_detail(&state.db, new_id).await?),
@@ -750,13 +732,7 @@ async fn add_payload(
         "Payload added: {title}",
         &[("title", &kind.title(&checked.fields))],
     );
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        &text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), &text);
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
@@ -808,13 +784,7 @@ async fn update_payload(
         (true, false) => "Payload changed: {title} (password removed)",
     };
     let text = tf(template, &[("title", &kind.title(&checked.fields))]);
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        &text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), &text);
     Ok(Json(detail))
 }
 
@@ -843,13 +813,7 @@ async fn delete_payload(
         _ => kind,
     };
     let text = tf("Payload removed: {title}", &[("title", &title)]);
-    audit::record(
-        &state.db,
-        &user.name,
-        Some((id, &detail.summary.name)),
-        &text,
-    )
-    .await;
+    audit::record(&user.name, Some((id, &detail.summary.name)), &text);
     Ok(Json(detail))
 }
 
@@ -1018,7 +982,7 @@ async fn publish(
             &[("number", &stamp.number), ("note", &note)],
         ),
     };
-    audit::record(&state.db, &user.name, Some((id, &draft.name)), &text).await;
+    audit::record(&user.name, Some((id, &draft.name)), &text);
     Ok((StatusCode::CREATED, Json(read_detail(&state.db, id).await?)))
 }
 
@@ -1189,7 +1153,7 @@ async fn download_version(
             &[("number", &number)],
         ),
     };
-    audit::record(&state.db, &user.name, Some((id, &file.profile_name)), &text).await;
+    audit::record(&user.name, Some((id, &file.profile_name)), &text);
     Ok(file.into_response())
 }
 
