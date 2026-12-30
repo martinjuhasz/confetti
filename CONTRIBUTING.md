@@ -4,6 +4,8 @@ Thanks for looking into conf:etti. It is a small project; keep changes small and
 
 ## Before you open a pull request
 
+CI runs these:
+
 ```bash
 cargo fmt
 cargo clippy --all-targets -- -D warnings
@@ -25,6 +27,18 @@ cargo test
   fixtures. Use `example.org` and made-up names.
 - Secrets must not leave the service except inside a downloaded profile. A new endpoint that returns payload
   data needs a test proving that it does not leak them.
+
+## Pull requests
+
+GitHub is a mirror of the maintainer's Forgejo, and the mirror overwrites it. Pull requests are therefore not
+merged with the button on GitHub: the maintainer merges them locally and pushes the result to Forgejo.
+
+## Releases
+
+1. Bump `version` in `Cargo.toml`, run `cargo check`, and add a section to `CHANGELOG.md`.
+2. Tag the commit on `main` with `v<version>` and push the tag to the maintainer's Forgejo, which mirrors it to
+   GitHub.
+3. The release workflow builds the images for amd64 and arm64 and publishes the GitHub release.
 
 ## License
 

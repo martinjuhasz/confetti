@@ -1,5 +1,8 @@
 # conf:etti
 
+[![CI](https://github.com/martinjuhasz/confetti/actions/workflows/ci.yml/badge.svg)](https://github.com/martinjuhasz/confetti/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+
 Set up your iPhone and iPad for the services you host yourself, without typing server names and passwords into
 Settings on every device.
 
@@ -100,7 +103,7 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 You need Docker and an OpenID Connect provider with a client for conf:etti and, unless everybody at that provider
 may sign in, a group whose members may. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
 
-There is no published image yet; the image is built from the source. Clone this repository, put the following
+There is no published image yet; the image is built from the source. Clone [the repository](https://github.com/martinjuhasz/confetti), put the following
 into a `compose.yaml` next to the `Dockerfile` and start it with `docker compose up -d --build`. The secrets
 come from the environment or from a `.env` file next to it, which Git ignores.
 

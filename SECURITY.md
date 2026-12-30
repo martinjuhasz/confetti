@@ -4,9 +4,10 @@ conf:etti stores credentials and hands them to devices, so reports about its sec
 
 ## Reporting
 
-Please do not open a public issue for a vulnerability. Write to the maintainer privately (see the repository
-owner's profile) with a description, the affected version and, if you can, steps to reproduce. You will get an
-answer as soon as possible.
+Please report a vulnerability privately through
+[GitHub's security advisories](https://github.com/martinjuhasz/confetti/security/advisories/new), not in a
+public issue, with a description, the affected version and, if you can, steps to reproduce. Only the latest
+version receives fixes.
 
 ## What to keep in mind when running conf:etti
 

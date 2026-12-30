@@ -4,6 +4,9 @@ version = "0.10.0"
 edition = "2024"
 description = "Self-hosted portal for iOS configuration profiles"
 license = "AGPL-3.0-only"
+repository = "https://github.com/martinjuhasz/confetti"
+readme = "README.md"
+publish = false
 
 [dependencies]
 anyhow = "1.0.105"
