@@ -24,6 +24,12 @@ async fn main() -> Result<()> {
         i18n::set(lang);
     }
     tracing::info!(listen = %config.listen, public_url = %config.public_url, issuer = %config.oidc.issuer, "conf:etti is starting");
+    match &config.oidc.group {
+        Some(group) => tracing::info!(group, "sign-in is limited to one group"),
+        None => tracing::warn!(
+            "CONFETTI_OIDC_GROUP is not set: every account of the provider may sign in"
+        ),
+    }
     let pool = db::open(&config.data_dir).await?;
     config.master_key.verify(&pool).await?;
     let listen = config.listen;

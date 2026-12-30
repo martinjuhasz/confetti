@@ -84,7 +84,7 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 
 ## Quick start
 
-You need an OpenID Connect provider with a client for conf:etti and a group whose members may sign in. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
+You need an OpenID Connect provider with a client for conf:etti and, unless everybody at that provider may sign in, a group whose members may. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
 
 ```yaml
 services:
@@ -100,7 +100,7 @@ services:
       CONFETTI_OIDC_ISSUER: "https://id.example.org"
       CONFETTI_OIDC_CLIENT_ID: "${CONFETTI_OIDC_CLIENT_ID}"
       CONFETTI_OIDC_CLIENT_SECRET: "${CONFETTI_OIDC_CLIENT_SECRET}"
-      CONFETTI_OIDC_ADMIN_GROUP: "confetti-admins"
+      CONFETTI_OIDC_GROUP: "confetti-admins"
 ```
 
 The container runs as an unprivileged user; the data directory must be writable for it. Put conf:etti behind a
@@ -117,8 +117,8 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
 | `CONFETTI_OIDC_CLIENT_ID` | Client ID | required |
 | `CONFETTI_OIDC_CLIENT_SECRET` | Client secret, if the client is confidential. PKCE is always used. | empty |
 | `CONFETTI_OIDC_SCOPES` | Requested scopes | `openid profile email groups` |
-| `CONFETTI_OIDC_GROUPS_CLAIM` | Claim that holds the groups | `groups` |
-| `CONFETTI_OIDC_ADMIN_GROUP` | Group whose members may sign in | `confetti-admins` |
+| `CONFETTI_OIDC_GROUPS_CLAIM` | Claim that holds the groups, used only with `CONFETTI_OIDC_GROUP` | `groups` |
+| `CONFETTI_OIDC_GROUP` | If set, only members of this group may sign in. If empty, every account of the provider may. | empty |
 | `CONFETTI_LANG` | Language of the interface, install pages and audit entries: `en` or `de` | `en` |
 | `CONFETTI_LISTEN` | Address and port | `0.0.0.0:8080` |
 | `CONFETTI_DATA_DIR` | Directory for the database | `./data` |
@@ -127,8 +127,10 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
 ## Security model
 
 - **Sign-in** is OpenID Connect only (authorization code with PKCE). There are no local accounts and no roles:
-  whoever is in the admin group may do everything, everyone else is turned away and gets neither a user nor a
-  session. Group membership is checked at sign-in; a running session lasts up to seven days.
+  whoever may sign in may do everything. With `CONFETTI_OIDC_GROUP` set, only members of that group get in; everyone
+  else is turned away and gets neither a user nor a session. Without it, every account of the provider gets in, so
+  set it unless the provider serves only people you trust with all profiles. Group membership is checked at
+  sign-in; a running session lasts up to seven days.
 - **Devices** never sign in. They reach only the pages behind a link token. Tokens are random, stored as hashes,
   and shown exactly once when the link is created.
 - **The master key** comes from the environment and is never written to the database. If it does not match the
@@ -169,7 +171,7 @@ cp .env.example .env                              # once; then put a CONFETTI_MA
 set -a; . ./.env; set +a; cargo run               # service on http://localhost:8080
 ```
 
-The mock provider accepts any name. To get in, enter `{"groups": ["confetti-admins"]}` in its claims field.
+The mock provider accepts any name. If you set `CONFETTI_OIDC_GROUP=confetti-admins`, enter `{"groups": ["confetti-admins"]}` in its claims field to get in.
 
 For work on the interface with hot reload, also run `pnpm dev` in `frontend/` and set
 `CONFETTI_PUBLIC_URL=http://localhost:5173` in `.env`.

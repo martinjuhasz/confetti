@@ -27,8 +27,8 @@ pub struct OidcConfig {
     pub scopes: Vec<String>,
     /// Name of the claim that holds the groups of the user.
     pub groups_claim: String,
-    /// Only members of this group may sign in.
-    pub admin_group: String,
+    /// If set, only members of this group may sign in. Otherwise every account of the provider may.
+    pub group: Option<String>,
 }
 
 // Hand-written Debug so that the client secret never ends up in a log.
@@ -40,7 +40,7 @@ impl std::fmt::Debug for OidcConfig {
             .field("client_secret", &self.client_secret.as_ref().map(|_| "***"))
             .field("scopes", &self.scopes)
             .field("groups_claim", &self.groups_claim)
-            .field("admin_group", &self.admin_group)
+            .field("group", &self.group)
             .finish()
     }
 }
@@ -65,6 +65,13 @@ impl Config {
 
         let public_url = parse_public_url(&required("CONFETTI_PUBLIC_URL")?)?;
 
+        // The old name restricted sign-in. Ignoring it silently would open the instance to every account.
+        if var("CONFETTI_OIDC_ADMIN_GROUP").is_some() {
+            bail!(
+                "CONFETTI_OIDC_ADMIN_GROUP is now called CONFETTI_OIDC_GROUP; rename the variable"
+            );
+        }
+
         Ok(Self {
             listen,
             data_dir: var("CONFETTI_DATA_DIR")
@@ -82,8 +89,7 @@ impl Config {
                     .map(str::to_owned)
                     .collect(),
                 groups_claim: var("CONFETTI_OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
-                admin_group: var("CONFETTI_OIDC_ADMIN_GROUP")
-                    .unwrap_or_else(|| "confetti-admins".into()),
+                group: var("CONFETTI_OIDC_GROUP"),
             },
         })
     }
@@ -135,7 +141,7 @@ mod tests {
             client_secret: Some("top-secret".into()),
             scopes: vec![],
             groups_claim: "groups".into(),
-            admin_group: "confetti-admins".into(),
+            group: Some("confetti-admins".into()),
         };
         assert!(!format!("{oidc:?}").contains("top-secret"));
     }

@@ -30,7 +30,7 @@ async fn setup() -> (Router, SqlitePool) {
             client_secret: None,
             scopes: vec!["openid".into()],
             groups_claim: "groups".into(),
-            admin_group: "confetti-admins".into(),
+            group: Some("confetti-admins".into()),
         },
     };
     let pool = db::open_in_memory().await.unwrap();

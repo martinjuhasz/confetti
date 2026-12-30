@@ -1,13 +1,17 @@
-//! Users. Every user is an admin; whoever is not in the admin group does not get in at all.
+//! Users. Every user is an admin; whoever may not sign in does not get in at all.
 
 use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::db::now;
 
-/// Access is granted to members of the admin group at the OIDC provider. Everyone else is turned away.
-pub fn is_admin<S: AsRef<str>>(groups: &[S], admin_group: &str) -> bool {
-    groups.iter().any(|g| g.as_ref() == admin_group)
+/// With a group configured, access is granted to its members only. Without one, every account of the
+/// OIDC provider gets in.
+pub fn may_sign_in<S: AsRef<str>>(groups: &[S], group: Option<&str>) -> bool {
+    match group {
+        Some(group) => groups.iter().any(|g| g.as_ref() == group),
+        None => true,
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -76,13 +80,19 @@ mod tests {
 
     #[test]
     fn access_from_groups() {
-        assert!(is_admin(&["family", "confetti-admins"], "confetti-admins"));
-        assert!(!is_admin(&["family"], "confetti-admins"));
-        assert!(!is_admin::<&str>(&[], "confetti-admins"));
-        // Neither a partial match nor a different case counts.
-        assert!(!is_admin(
-            &["confetti-admins-test", "Confetti-Admins"],
-            "confetti-admins"
+        assert!(may_sign_in(
+            &["family", "confetti-admins"],
+            Some("confetti-admins")
         ));
+        assert!(!may_sign_in(&["family"], Some("confetti-admins")));
+        assert!(!may_sign_in::<&str>(&[], Some("confetti-admins")));
+        // Neither a partial match nor a different case counts.
+        assert!(!may_sign_in(
+            &["confetti-admins-test", "Confetti-Admins"],
+            Some("confetti-admins")
+        ));
+        // Without a group everybody gets in, with or without groups of their own.
+        assert!(may_sign_in(&["family"], None));
+        assert!(may_sign_in::<&str>(&[], None));
     }
 }

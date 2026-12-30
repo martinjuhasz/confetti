@@ -9,7 +9,7 @@
 
 	const loginErrors: Record<string, string> = {
 		login: t('Sign-in was rejected or has expired. Please try again.'),
-		access: t('Your account has no access to conf:etti. Only members of the admin group have access.'),
+		access: t('Your account has no access to conf:etti. Only members of the permitted group have access.'),
 		provider: t('The sign-in service is currently unreachable.')
 	};
 	const loginError = $derived(loginErrors[page.url.searchParams.get('error') ?? '']);

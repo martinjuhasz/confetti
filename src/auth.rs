@@ -273,7 +273,7 @@ pub async fn callback(
         }
         Err(e) => {
             tracing::warn!(error = ?e, "sign-in rejected");
-            let reason = match e.is::<NotAdmin>() {
+            let reason = match e.is::<NotPermitted>() {
                 true => "access",
                 false => "login",
             };
@@ -289,17 +289,17 @@ pub async fn callback(
     }
 }
 
-/// The sign-in at the provider succeeded, but the account is not in the admin group.
+/// The sign-in at the provider succeeded, but the account is not in the permitted group.
 #[derive(Debug)]
-struct NotAdmin;
+struct NotPermitted;
 
-impl std::fmt::Display for NotAdmin {
+impl std::fmt::Display for NotPermitted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("account is not in the admin group")
+        f.write_str("account is not in the permitted group")
     }
 }
 
-impl std::error::Error for NotAdmin {}
+impl std::error::Error for NotPermitted {}
 
 async fn finish_login(
     state: &AppState,
@@ -330,9 +330,9 @@ async fn finish_login(
     }
 
     let identity = state.oidc.finish(code, nonce, verifier).await?;
-    // Whoever is not in the admin group gets neither a user nor a session.
-    if !users::is_admin(&identity.groups, &state.config.oidc.admin_group) {
-        return Err(NotAdmin.into());
+    // Whoever is not in the permitted group gets neither a user nor a session.
+    if !users::may_sign_in(&identity.groups, state.config.oidc.group.as_deref()) {
+        return Err(NotPermitted.into());
     }
     let user = users::upsert_on_login(
         &state.db,

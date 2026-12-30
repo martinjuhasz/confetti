@@ -16,4 +16,5 @@ answer as soon as possible.
   downloaded file can read them.
 - An API token is a full admin access without a browser. Create one per purpose and revoke what is unused.
 - Keep the master key out of the data directory and out of version control.
-- Everyone in the admin group can create links for every profile. Keep that group small.
+- Everyone who may sign in can read every profile and create links for it. Set `CONFETTI_OIDC_GROUP` and keep that
+  group small; without it every account of your provider gets in.

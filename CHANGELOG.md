@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- The group is optional. With `CONFETTI_OIDC_GROUP` set, only its members may sign in; without it, every account
+  of the provider may. There is no default group any more.
+- **Breaking:** `CONFETTI_OIDC_ADMIN_GROUP` is called `CONFETTI_OIDC_GROUP`. The service refuses to start while the
+  old variable is set, so that a restricted instance does not open up unnoticed. An instance that relied on the
+  default group `confetti-admins` must now set `CONFETTI_OIDC_GROUP=confetti-admins`.
+
 ## 0.6.0
 
 - **Breaking:** the project is called conf:etti (was Mopo). Everything that carried the old name changed with it:

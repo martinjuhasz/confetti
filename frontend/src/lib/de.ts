@@ -4,7 +4,7 @@ export const de: Record<string, string> = {
 	'Draft': 'Entwurf',
 	'Version {version}, draft changed': 'Version {version}, Entwurf geändert',
 	'Sign-in was rejected or has expired. Please try again.': 'Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte versuche es erneut.',
-	'Your account has no access to conf:etti. Only members of the admin group have access.': 'Dein Konto hat keinen Zugang zu conf:etti. Zugang haben nur Mitglieder der Admin-Gruppe.',
+	'Your account has no access to conf:etti. Only members of the permitted group have access.': 'Dein Konto hat keinen Zugang zu conf:etti. Zugang haben nur Mitglieder der zugelassenen Gruppe.',
 	'The sign-in service is currently unreachable.': 'Der Anmeldedienst ist gerade nicht erreichbar.',
 	'Profiles': 'Profile',
 	'API tokens': 'API-Tokens',
