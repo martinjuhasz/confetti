@@ -14,7 +14,7 @@ pub async fn open(data_dir: &Path) -> Result<SqlitePool> {
     std::fs::create_dir_all(data_dir)
         .with_context(|| format!("create data directory {}", data_dir.display()))?;
     let options = SqliteConnectOptions::new()
-        .filename(data_dir.join("mopo.sqlite"))
+        .filename(data_dir.join("confetti.sqlite"))
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)

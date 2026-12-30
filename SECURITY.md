@@ -1,6 +1,6 @@
 # Security
 
-Mopo stores credentials and hands them to devices, so reports about its security are very welcome.
+conf:etti stores credentials and hands them to devices, so reports about its security are very welcome.
 
 ## Reporting
 
@@ -8,7 +8,7 @@ Please do not open a public issue for a vulnerability. Write to the maintainer p
 owner's profile) with a description, the affected version and, if you can, steps to reproduce. You will get an
 answer as soon as possible.
 
-## What to keep in mind when running Mopo
+## What to keep in mind when running conf:etti
 
 - A download link gives the passwords of a profile to whoever holds it. Use short lifetimes and single-use
   links, and revoke links you no longer need.

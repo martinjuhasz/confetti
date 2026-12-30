@@ -1,29 +1,29 @@
 use anyhow::{Context, Result};
-use mopo::{AppState, app, config::Config, db, i18n};
+use confetti::{AppState, app, config::Config, db, i18n};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("MOPO_LOG")
+            tracing_subscriber::EnvFilter::try_from_env("CONFETTI_LOG")
                 .unwrap_or_else(|_| "info".into()),
         )
         .init();
 
-    // "mopo healthcheck" asks the running service; for the HEALTHCHECK of the image, which has no shell.
+    // "confetti healthcheck" asks the running service; for the HEALTHCHECK of the image, which has no shell.
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         return healthcheck().await;
     }
 
     let config = Config::from_env()?;
-    if let Ok(code) = std::env::var("MOPO_LANG")
+    if let Ok(code) = std::env::var("CONFETTI_LANG")
         && !code.trim().is_empty()
     {
         let lang = i18n::Lang::parse(&code)
-            .with_context(|| format!("MOPO_LANG must be en or de, not {code}"))?;
+            .with_context(|| format!("CONFETTI_LANG must be en or de, not {code}"))?;
         i18n::set(lang);
     }
-    tracing::info!(listen = %config.listen, public_url = %config.public_url, issuer = %config.oidc.issuer, "Mopo is starting");
+    tracing::info!(listen = %config.listen, public_url = %config.public_url, issuer = %config.oidc.issuer, "conf:etti is starting");
     let pool = db::open(&config.data_dir).await?;
     config.master_key.verify(&pool).await?;
     let listen = config.listen;
@@ -40,7 +40,7 @@ async fn main() -> Result<()> {
 
 async fn healthcheck() -> Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listen = std::env::var("MOPO_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
+    let listen = std::env::var("CONFETTI_LISTEN").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let port = listen.rsplit(':').next().unwrap_or("8080");
     let mut stream = tokio::net::TcpStream::connect(format!("127.0.0.1:{port}")).await?;
     stream
@@ -67,5 +67,5 @@ async fn shutdown() {
     #[cfg(not(unix))]
     let terminate = std::future::pending::<Option<()>>();
     tokio::select! { _ = ctrl_c => {}, _ = terminate => {} }
-    tracing::info!("Mopo is shutting down");
+    tracing::info!("conf:etti is shutting down");
 }

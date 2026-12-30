@@ -6,18 +6,18 @@ use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},
 };
-use http_body_util::BodyExt;
-use mopo::{
+use confetti::{
     AppState, app,
     config::{Config, OidcConfig, parse_public_url},
     crypto::MasterKey,
     db, session, users,
 };
+use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-pub const ORIGIN: &str = "https://mopo.example.org";
+pub const ORIGIN: &str = "https://confetti.example.org";
 pub const PASSWORD: &str = "Pl4intext-Password";
 
 pub struct Portal {
@@ -34,11 +34,11 @@ pub async fn setup() -> Portal {
         master_key: MasterKey::random(),
         oidc: OidcConfig {
             issuer: "http://127.0.0.1:1".into(),
-            client_id: "mopo".into(),
+            client_id: "confetti".into(),
             client_secret: None,
             scopes: vec!["openid".into()],
             groups_claim: "groups".into(),
-            admin_group: "mopo-admins".into(),
+            admin_group: "confetti-admins".into(),
         },
     };
     let pool = db::open_in_memory().await.unwrap();
@@ -53,7 +53,7 @@ pub async fn login_as(pool: &SqlitePool, subject: &str) -> String {
         .unwrap();
     let token = session::create(pool, user.id).await.unwrap();
     // Over HTTPS the cookie carries the `__Host-` prefix.
-    format!("__Host-mopo_session={token}")
+    format!("__Host-confetti_session={token}")
 }
 
 impl Portal {

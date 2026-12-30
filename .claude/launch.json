@@ -2,29 +2,29 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "mopo",
+      "name": "confetti",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "set -a; . ./.env.example; MOPO_DATA_DIR=$(mktemp -d); MOPO_MASTER_KEY=$(openssl rand -base64 32); exec cargo run"
+        "set -a; . ./.env.example; CONFETTI_DATA_DIR=$(mktemp -d); CONFETTI_MASTER_KEY=$(openssl rand -base64 32); exec cargo run"
       ],
       "port": 8080
     },
     {
-      "name": "mopo-8085",
+      "name": "confetti-8085",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "set -a; . ./.env.example; MOPO_LISTEN=127.0.0.1:8085; MOPO_PUBLIC_URL=http://localhost:8085; MOPO_DATA_DIR=$(mktemp -d); MOPO_MASTER_KEY=$(openssl rand -base64 32); exec cargo run"
+        "set -a; . ./.env.example; CONFETTI_LISTEN=127.0.0.1:8085; CONFETTI_PUBLIC_URL=http://localhost:8085; CONFETTI_DATA_DIR=$(mktemp -d); CONFETTI_MASTER_KEY=$(openssl rand -base64 32); exec cargo run"
       ],
       "port": 8085
     },
     {
-      "name": "mopo-8086-de",
+      "name": "confetti-8086-de",
       "runtimeExecutable": "sh",
       "runtimeArgs": [
         "-c",
-        "set -a; . ./.env.example; MOPO_LISTEN=127.0.0.1:8086; MOPO_PUBLIC_URL=http://localhost:8086; MOPO_DATA_DIR=$(mktemp -d); MOPO_MASTER_KEY=$(openssl rand -base64 32); MOPO_LANG=de; exec cargo run"
+        "set -a; . ./.env.example; CONFETTI_LISTEN=127.0.0.1:8086; CONFETTI_PUBLIC_URL=http://localhost:8086; CONFETTI_DATA_DIR=$(mktemp -d); CONFETTI_MASTER_KEY=$(openssl rand -base64 32); CONFETTI_LANG=de; exec cargo run"
       ],
       "port": 8086
     }

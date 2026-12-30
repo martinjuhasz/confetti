@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
 
 const NONCE_LEN: usize = 24;
 const CHECK_KEY: &str = "master_key_check";
-const CHECK_TEXT: &[u8] = b"mopo";
+const CHECK_TEXT: &[u8] = b"confetti";
 
 /// The master key. Held in memory only, never in the database.
 #[derive(Clone)]
@@ -29,11 +29,10 @@ impl MasterKey {
         let bytes = STANDARD
             .decode(text.trim())
             .ok()
-            .context("MOPO_MASTER_KEY is not valid Base64")?;
-        let bytes: [u8; 32] = bytes
-            .try_into()
-            .ok()
-            .context("MOPO_MASTER_KEY must be exactly 32 bytes long (openssl rand -base64 32)")?;
+            .context("CONFETTI_MASTER_KEY is not valid Base64")?;
+        let bytes: [u8; 32] = bytes.try_into().ok().context(
+            "CONFETTI_MASTER_KEY must be exactly 32 bytes long (openssl rand -base64 32)",
+        )?;
         Ok(Self(bytes))
     }
 
@@ -46,7 +45,7 @@ impl MasterKey {
     pub fn fingerprint(&self, context: &str, plaintext: &[u8]) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
-        hash.update(b"mopo-fingerprint\0");
+        hash.update(b"confetti-fingerprint\0");
         hash.update(self.0);
         hash.update((context.len() as u64).to_be_bytes());
         hash.update(context.as_bytes());
@@ -108,7 +107,7 @@ impl MasterKey {
             Some((value,)) => {
                 if self.open(CHECK_KEY, &value).is_err() {
                     bail!(
-                        "MOPO_MASTER_KEY does not match this database. The stored passwords cannot be \
+                        "CONFETTI_MASTER_KEY does not match this database. The stored passwords cannot be \
                          read with a different key."
                     );
                 }

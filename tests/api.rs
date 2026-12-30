@@ -5,13 +5,13 @@ use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
-use http_body_util::BodyExt;
-use mopo::{
+use confetti::{
     AppState, app,
     config::{Config, OidcConfig, parse_public_url},
     crypto::MasterKey,
     db, session, users,
 };
+use http_body_util::BodyExt;
 use sqlx::SqlitePool;
 use tower::ServiceExt;
 
@@ -26,11 +26,11 @@ async fn setup() -> (Router, SqlitePool) {
         oidc: OidcConfig {
             // Port 1 accepts no connections: the provider is "unreachable" in these tests.
             issuer: "http://127.0.0.1:1".into(),
-            client_id: "mopo".into(),
+            client_id: "confetti".into(),
             client_secret: None,
             scopes: vec!["openid".into()],
             groups_claim: "groups".into(),
-            admin_group: "mopo-admins".into(),
+            admin_group: "confetti-admins".into(),
         },
     };
     let pool = db::open_in_memory().await.unwrap();
@@ -43,7 +43,7 @@ async fn login_as(pool: &SqlitePool, subject: &str) -> String {
         .await
         .unwrap();
     let token = session::create(pool, user.id).await.unwrap();
-    format!("mopo_session={token}")
+    format!("confetti_session={token}")
 }
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
@@ -82,7 +82,7 @@ async fn without_session_401() {
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
         assert!(body.contains("unauthorized"));
     }
-    let (status, _, _) = send(&app, get("/api/me", Some("mopo_session=invented"))).await;
+    let (status, _, _) = send(&app, get("/api/me", Some("confetti_session=invented"))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
@@ -175,7 +175,7 @@ async fn state_changing_requests_from_other_sites_are_rejected() {
 async fn callback_without_pending_login_creates_no_session() {
     let (app, pool) = setup().await;
     let request = Request::get("/auth/callback?code=abc&state=xyz")
-        .header(header::COOKIE, "mopo_login=xyz")
+        .header(header::COOKIE, "confetti_login=xyz")
         .body(Body::empty())
         .unwrap();
     let (status, headers, _) = send(&app, request).await;

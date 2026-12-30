@@ -81,7 +81,7 @@ async fn raw_payload() {
     assert_eq!(dict["Passphrase"].as_string(), Some("raw-secret"));
     assert_eq!(dict["List"].as_array().unwrap().len(), 2);
     assert_eq!(dict["PayloadType"].as_string(), Some("com.example.custom"));
-    // Mopo sets the identifiers so that a new version replaces the old one.
+    // conf:etti sets the identifiers so that a new version replaces the old one.
     let uuid = created["payloads"][0]["uuid"].as_str().unwrap();
     assert_eq!(dict["PayloadUUID"].as_string(), Some(uuid));
     assert!(

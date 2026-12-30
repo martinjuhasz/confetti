@@ -379,11 +379,11 @@ mod tests {
 
     #[test]
     fn identity_from_full_claims() {
-        let claims = json!({"name": "Test Person", "email": "test@example.org", "groups": ["a", "mopo-admins"]});
+        let claims = json!({"name": "Test Person", "email": "test@example.org", "groups": ["a", "confetti-admins"]});
         let id = identity_from_claims("sub-1".into(), &claims, "groups");
         assert_eq!(id.name, "Test Person");
         assert_eq!(id.email.as_deref(), Some("test@example.org"));
-        assert_eq!(id.groups, vec!["a", "mopo-admins"]);
+        assert_eq!(id.groups, vec!["a", "confetti-admins"]);
     }
 
     #[test]
@@ -397,10 +397,14 @@ mod tests {
             (id.name.as_str(), id.email, id.groups.len()),
             ("tp", None, 0)
         );
-        let id = identity_from_claims("sub-1".into(), &json!({"roles": "mopo-admins"}), "roles");
+        let id = identity_from_claims(
+            "sub-1".into(),
+            &json!({"roles": "confetti-admins"}),
+            "roles",
+        );
         assert_eq!(
             (id.name.as_str(), id.groups),
-            ("sub-1", vec!["mopo-admins".to_owned()])
+            ("sub-1", vec!["confetti-admins".to_owned()])
         );
     }
 

@@ -1,6 +1,6 @@
 //! Import of existing `.mobileconfig` files.
 //!
-//! Each payload becomes a form payload where possible. The round trip decides: if Mopo does not
+//! Each payload becomes a form payload where possible. The round trip decides: if conf:etti does not
 //! reproduce every key of the original with the same value from what it took over, the payload is
 //! kept unchanged as a raw payload. That way nothing is lost on import.
 
@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
     Router::new().route("/profiles/import", post(import))
 }
 
-/// Keys that every payload carries and that Mopo sets itself.
+/// Keys that every payload carries and that conf:etti sets itself.
 const META: &[&str] = &[
     "PayloadType",
     "PayloadVersion",
@@ -40,7 +40,7 @@ const META: &[&str] = &[
     "PayloadCertificateFileName",
 ];
 
-/// Keys that Mopo derives from other settings and that may be absent in the original.
+/// Keys that conf:etti derives from other settings and that may be absent in the original.
 const DERIVED: &[&str] = &["SubCalAccountUseSSL"];
 
 /// What Apple assumes when a yes/no key is absent, where that is “yes”. All others count as “no”.
@@ -310,7 +310,7 @@ fn as_form(
     {
         return None;
     }
-    // Anything Mopo writes in addition must be a default that changes nothing on the device.
+    // Anything conf:etti writes in addition must be a default that changes nothing on the device.
     let harmless: HashSet<&str> = kind
         .fields
         .iter()
@@ -462,7 +462,7 @@ async fn import(
 
     let mut tx = state.db.begin().await?;
     let (id, _) = profiles::insert_profile(&mut tx, &state, &profile).await?;
-    // Identifier and UUID of the original are kept if they are free: then the profile from Mopo
+    // Identifier and UUID of the original are kept if they are free: then the profile from conf:etti
     // replaces the existing one on the device instead of sitting next to it.
     let (identifier, uuid) = (
         text("PayloadIdentifier"),

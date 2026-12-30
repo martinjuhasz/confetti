@@ -1,6 +1,6 @@
 //! API tokens: access for scripts and agents without a browser session.
 //!
-//! A token is sent as `Authorization: Bearer mopo_…` and may do everything its creator may, except
+//! A token is sent as `Authorization: Bearer confetti_…` and may do everything its creator may, except
 //! manage tokens: that needs a session, so that a leaked token cannot mint successors.
 //! Only the hash is stored; the token itself is shown once, when it is created.
 
@@ -23,7 +23,7 @@ use crate::{
     users::User,
 };
 
-const PREFIX: &str = "mopo_";
+const PREFIX: &str = "confetti_";
 const MAX_TOKENS: i64 = 50;
 
 pub fn routes() -> Router<AppState> {
@@ -195,8 +195,8 @@ mod tests {
         assert_eq!(bearer(&headers), None);
         headers.insert(
             header::AUTHORIZATION,
-            HeaderValue::from_static("bearer mopo_abc"),
+            HeaderValue::from_static("bearer confetti_abc"),
         );
-        assert_eq!(bearer(&headers), Some("mopo_abc"));
+        assert_eq!(bearer(&headers), Some("confetti_abc"));
     }
 }

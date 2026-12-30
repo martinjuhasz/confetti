@@ -82,7 +82,7 @@ async fn audit_lines_name_actions_but_no_secrets() {
     let subscriber = tracing_subscriber::fmt()
         .with_writer(buffer.clone())
         .with_ansi(false)
-        .with_env_filter("warn,mopo::audit=info")
+        .with_env_filter("warn,confetti::audit=info")
         .finish();
     let _guard = tracing::subscriber::set_default(subscriber);
 
@@ -121,7 +121,7 @@ async fn audit_lines_name_actions_but_no_secrets() {
     ];
     assert_eq!(lines.len(), expected.len(), "{log}");
     for (line, (actor, text)) in lines.iter().zip(expected) {
-        assert!(line.contains("INFO mopo::audit"), "{line}");
+        assert!(line.contains("INFO confetti::audit"), "{line}");
         assert!(line.contains(&format!("actor=\"{actor}\"")), "{line}");
         assert!(line.contains(text), "{line}");
     }

@@ -1,4 +1,4 @@
-# Mopo
+# conf:etti
 
 Set up your iPhone and iPad for the services you host yourself, without typing server names and passwords into
 Settings on every device.
@@ -7,7 +7,7 @@ If you run your own mail server, Nextcloud or Radicale for calendars and contact
 private CA, and you do not use iCloud, every new phone in the household means the same half hour of tapping
 through account forms. And when a password or a hostname changes, you do it again on each device.
 
-Mopo is a small web portal for exactly that. You describe the accounts and settings once, in forms. Mopo turns
+conf:etti is a small web portal for exactly that. You describe the accounts and settings once, in forms. conf:etti turns
 them into a configuration profile (`.mobileconfig`), the format iOS itself uses for this, and gives you a link
 with a QR code. Scan it, install the profile, done: mail, calendars, contacts, Wi-Fi, VPN and certificates are
 set up in one go. Change something later, publish, install again through the same link, and the new version
@@ -21,17 +21,17 @@ Connect provider you already run (Pocket ID, Authentik, Keycloak, …) for sign-
 - **A new phone.** One profile per person with mail, CalDAV, CardDAV and the home Wi-Fi instead of four account
   forms.
 - **The whole family from one profile.** Write `{{username}}` and `{{password}}` into the fields and give each
-  person their own values. Mopo calls these variants.
+  person their own values. conf:etti calls these variants.
 - **Things iOS has no form for.** A root certificate of your own CA, a WireGuard tunnel, encrypted DNS pointing
   at your resolver, a home-screen icon for a self-hosted web app.
 - **Changes.** A new mail server or a rotated password is one edit and one tap per device, and the old account
   does not linger next to the new one.
 - **Profiles you already have.** Import an existing `.mobileconfig`, from Apple Configurator or from a provider,
-  and keep maintaining it in Mopo.
+  and keep maintaining it in conf:etti.
 
 ### What it is not
 
-Mopo is not an MDM. It does not enrol devices, cannot push anything to them, and cannot lock or erase them. You
+conf:etti is not an MDM. It does not enrol devices, cannot push anything to them, and cannot lock or erase them. You
 install a profile yourself, on a device you hold in your hand, and you can remove it in Settings at any time.
 That is the point: no Apple Business account, no push certificate, no supervision.
 
@@ -62,7 +62,7 @@ That is the point: no Apple Business account, no push certificate, no supervisio
 ## How it works
 
 ```
-You (browser) ──OIDC──▶ Mopo ──▶ SQLite (profiles, versions, encrypted secrets)
+You (browser) ──OIDC──▶ conf:etti ──▶ SQLite (profiles, versions, encrypted secrets)
                           │
 iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 ```
@@ -74,8 +74,8 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 
 ### Good to know
 
-- Mopo sees that a version was downloaded, not whether it was installed or removed again.
-- Whoever has a link gets the passwords in clear text. That is why links expire and can be revoked. Mopo does
+- conf:etti sees that a version was downloaded, not whether it was installed or removed again.
+- Whoever has a link gets the passwords in clear text. That is why links expire and can be revoked. conf:etti does
   not need to be reachable from the internet; a device on your LAN or VPN is enough.
 - Profiles are delivered unsigned; iOS shows them as “Not Signed” and installs them all the same. Signing is on
   the [roadmap](ROADMAP.md).
@@ -84,26 +84,26 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 
 ## Quick start
 
-You need an OpenID Connect provider with a client for Mopo and a group whose members may sign in. Register `<MOPO_PUBLIC_URL>/auth/callback` as redirect URI.
+You need an OpenID Connect provider with a client for conf:etti and a group whose members may sign in. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
 
 ```yaml
 services:
-  mopo:
-    build: .            # or an image you built with `docker build -t mopo .`
+  confetti:
+    build: .            # or an image you built with `docker build -t confetti .`
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["./data:/data"]
     environment:
-      MOPO_PUBLIC_URL: "https://mopo.example.org"
-      MOPO_DATA_DIR: "/data"
-      MOPO_MASTER_KEY: "${MOPO_MASTER_KEY}"            # openssl rand -base64 32
-      MOPO_OIDC_ISSUER: "https://id.example.org"
-      MOPO_OIDC_CLIENT_ID: "${MOPO_OIDC_CLIENT_ID}"
-      MOPO_OIDC_CLIENT_SECRET: "${MOPO_OIDC_CLIENT_SECRET}"
-      MOPO_OIDC_ADMIN_GROUP: "mopo-admins"
+      CONFETTI_PUBLIC_URL: "https://confetti.example.org"
+      CONFETTI_DATA_DIR: "/data"
+      CONFETTI_MASTER_KEY: "${CONFETTI_MASTER_KEY}"            # openssl rand -base64 32
+      CONFETTI_OIDC_ISSUER: "https://id.example.org"
+      CONFETTI_OIDC_CLIENT_ID: "${CONFETTI_OIDC_CLIENT_ID}"
+      CONFETTI_OIDC_CLIENT_SECRET: "${CONFETTI_OIDC_CLIENT_SECRET}"
+      CONFETTI_OIDC_ADMIN_GROUP: "confetti-admins"
 ```
 
-The container runs as an unprivileged user; the data directory must be writable for it. Put Mopo behind a
+The container runs as an unprivileged user; the data directory must be writable for it. Put conf:etti behind a
 reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is `Secure` when the public URL is
 `https`. Exposing it to the internet is not required.
 
@@ -111,18 +111,18 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `MOPO_PUBLIC_URL` | Address of the service without a path, e.g. `https://mopo.example.org` | required |
-| `MOPO_MASTER_KEY` | Key for the stored secrets: 32 bytes in Base64 (`openssl rand -base64 32`) | required |
-| `MOPO_OIDC_ISSUER` | Issuer URL of the OpenID Connect provider | required |
-| `MOPO_OIDC_CLIENT_ID` | Client ID | required |
-| `MOPO_OIDC_CLIENT_SECRET` | Client secret, if the client is confidential. PKCE is always used. | empty |
-| `MOPO_OIDC_SCOPES` | Requested scopes | `openid profile email groups` |
-| `MOPO_OIDC_GROUPS_CLAIM` | Claim that holds the groups | `groups` |
-| `MOPO_OIDC_ADMIN_GROUP` | Group whose members may sign in | `mopo-admins` |
-| `MOPO_LANG` | Language of the interface, install pages and audit entries: `en` or `de` | `en` |
-| `MOPO_LISTEN` | Address and port | `0.0.0.0:8080` |
-| `MOPO_DATA_DIR` | Directory for the database | `./data` |
-| `MOPO_LOG` | Log level, optionally per target: `warn,mopo::audit=info` shows only warnings and the audit trail | `info` |
+| `CONFETTI_PUBLIC_URL` | Address of the service without a path, e.g. `https://confetti.example.org` | required |
+| `CONFETTI_MASTER_KEY` | Key for the stored secrets: 32 bytes in Base64 (`openssl rand -base64 32`) | required |
+| `CONFETTI_OIDC_ISSUER` | Issuer URL of the OpenID Connect provider | required |
+| `CONFETTI_OIDC_CLIENT_ID` | Client ID | required |
+| `CONFETTI_OIDC_CLIENT_SECRET` | Client secret, if the client is confidential. PKCE is always used. | empty |
+| `CONFETTI_OIDC_SCOPES` | Requested scopes | `openid profile email groups` |
+| `CONFETTI_OIDC_GROUPS_CLAIM` | Claim that holds the groups | `groups` |
+| `CONFETTI_OIDC_ADMIN_GROUP` | Group whose members may sign in | `confetti-admins` |
+| `CONFETTI_LANG` | Language of the interface, install pages and audit entries: `en` or `de` | `en` |
+| `CONFETTI_LISTEN` | Address and port | `0.0.0.0:8080` |
+| `CONFETTI_DATA_DIR` | Directory for the database | `./data` |
+| `CONFETTI_LOG` | Log level, optionally per target: `warn,confetti::audit=info` shows only warnings and the audit trail | `info` |
 
 ## Security model
 
@@ -144,7 +144,7 @@ your script or agent, and point it at [docs/API.md](docs/API.md): it lists the e
 from an empty profile to a link, and explains how to read the field reference from `/api/payload-kinds`.
 
 ```bash
-curl -s -H "Authorization: Bearer $MOPO_TOKEN" https://mopo.example.org/api/profiles
+curl -s -H "Authorization: Bearer $CONFETTI_TOKEN" https://confetti.example.org/api/profiles
 ```
 
 A sensible split: the agent builds the profiles, and you enter the passwords in the interface. A payload can
@@ -155,7 +155,7 @@ be created without its password and completed later, so the agent never needs to
 - **Back up** the data directory and, separately, the master key. Either one alone is useless to you; together
   they contain every password.
 - The database runs in WAL mode. Copy it while the service is stopped, or include the `-wal` and `-shm` files.
-- `mopo healthcheck` asks the running service and is wired up as `HEALTHCHECK` in the image.
+- `confetti healthcheck` asks the running service and is wired up as `HEALTHCHECK` in the image.
 - Variant values are not part of a version: they are filled in at download time and take effect immediately.
 
 ## Development
@@ -165,14 +165,14 @@ Requirements: Rust (edition 2024), Node with pnpm, Docker for the mock identity 
 ```bash
 docker compose -f compose.dev.yaml up -d          # mock OpenID Connect provider on port 8091
 (cd frontend && pnpm install && pnpm run build)   # build the interface (embedded into the binary)
-cp .env.example .env                              # once; then put a MOPO_MASTER_KEY into .env
+cp .env.example .env                              # once; then put a CONFETTI_MASTER_KEY into .env
 set -a; . ./.env; set +a; cargo run               # service on http://localhost:8080
 ```
 
-The mock provider accepts any name. To get in, enter `{"groups": ["mopo-admins"]}` in its claims field.
+The mock provider accepts any name. To get in, enter `{"groups": ["confetti-admins"]}` in its claims field.
 
 For work on the interface with hot reload, also run `pnpm dev` in `frontend/` and set
-`MOPO_PUBLIC_URL=http://localhost:5173` in `.env`.
+`CONFETTI_PUBLIC_URL=http://localhost:5173` in `.env`.
 
 ```bash
 cargo test
@@ -199,7 +199,7 @@ cargo clippy --all-targets -- -D warnings
 ### Golden files
 
 `tests/golden/` holds the expected output for two profiles that together contain every payload kind. After an
-intended change to the generated profile, run `MOPO_UPDATE_GOLDEN=1 cargo test golden`, review the diff and
+intended change to the generated profile, run `CONFETTI_UPDATE_GOLDEN=1 cargo test golden`, review the diff and
 check the files with `plutil -lint`.
 
 ### Adding a text
@@ -213,5 +213,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE). If you run a modified Mopo as a service for others, you have
+[GNU Affero General Public License v3.0](LICENSE). If you run a modified conf:etti as a service for others, you have
 to offer them its source.

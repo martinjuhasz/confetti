@@ -219,7 +219,7 @@ async fn api_token_drives_the_whole_flow() {
         )
         .await;
     let token = created["token"].as_str().unwrap();
-    assert!(token.starts_with("mopo_"));
+    assert!(token.starts_with("confetti_"));
     assert_eq!(created["tokens"][0]["name"], "Homelab agent");
     assert_eq!(created["tokens"][0]["last_used_at"], Value::Null);
     // Only the hash is stored, and listing never returns the token.
@@ -294,7 +294,7 @@ async fn api_token_drives_the_whole_flow() {
     }
 
     // Wrong tokens are turned away, also when a valid session cookie could have been used instead.
-    for wrong in ["Bearer mopo_wrong", "Bearer ", "Bearer something-else"] {
+    for wrong in ["Bearer confetti_wrong", "Bearer ", "Bearer something-else"] {
         let (status, _) = portal
             .raw(Method::GET, "/api/profiles", Some(wrong), None)
             .await;

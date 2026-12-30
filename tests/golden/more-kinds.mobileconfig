@@ -10,7 +10,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000101</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000101</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000101</string>
 			<key>PayloadDisplayName</key>
@@ -28,7 +28,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000102</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000102</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000102</string>
 			<key>PayloadDisplayName</key>
@@ -46,7 +46,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000103</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000103</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000103</string>
 			<key>PayloadDisplayName</key>
@@ -86,7 +86,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000104</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000104</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000104</string>
 			<key>PayloadDisplayName</key>
@@ -117,7 +117,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000105</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000105</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000105</string>
 			<key>PayloadDisplayName</key>
@@ -133,7 +133,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000106</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000106</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000106</string>
 			<key>PayloadDisplayName</key>
@@ -149,7 +149,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000107</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000107</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000107</string>
 			<key>PayloadDisplayName</key>
@@ -191,7 +191,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000108</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000108</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000108</string>
 			<key>PayloadDisplayName</key>
@@ -220,7 +220,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000109</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000109</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000109</string>
 			<key>PayloadDisplayName</key>
@@ -266,7 +266,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000110</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000110</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000110</string>
 			<key>PayloadDisplayName</key>
@@ -299,7 +299,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000111</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000111</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000111</string>
 			<key>PayloadDisplayName</key>
@@ -334,7 +334,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000112</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000112</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000112</string>
 			<key>PayloadDisplayName</key>
@@ -373,7 +373,7 @@
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000113</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000113</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000113</string>
 			<key>PayloadDisplayName</key>
@@ -419,7 +419,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000114</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000114</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000114</string>
 			<key>PayloadDisplayName</key>
@@ -443,7 +443,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000115</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000115</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000115</string>
 			<key>PayloadDisplayName</key>
@@ -466,7 +466,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000116</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000116</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000116</string>
 			<key>PayloadDisplayName</key>
@@ -495,7 +495,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000117</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000117</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000117</string>
 			<key>PayloadDisplayName</key>
@@ -519,7 +519,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000118</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000118</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000118</string>
 			<key>PayloadDisplayName</key>
@@ -589,7 +589,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000119</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000119</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000119</string>
 			<key>PayloadDisplayName</key>
@@ -605,7 +605,7 @@ Endpoint = wg.example.org:51820
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
-			<string>org.example.mopo.more.00000000-0000-4000-8000-000000000120</string>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000120</string>
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000120</string>
 			<key>PayloadDisplayName</key>
@@ -630,7 +630,7 @@ Endpoint = wg.example.org:51820
 	<key>PayloadDisplayName</key>
 	<string>Example Office</string>
 	<key>PayloadIdentifier</key>
-	<string>org.example.mopo.more</string>
+	<string>org.example.confetti.more</string>
 	<key>PayloadOrganization</key>
 	<string>Example</string>
 	<key>PayloadType</key>

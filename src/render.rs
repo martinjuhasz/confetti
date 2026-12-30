@@ -125,7 +125,7 @@ fn render_payload(
 
     let mut dict = Dictionary::new();
     if kind.id == "raw" {
-        // The content comes unchanged from the stored XML; Mopo only sets the identifiers.
+        // The content comes unchanged from the stored XML; conf:etti only sets the identifiers.
         if let Secrets::Real(map) = secrets {
             let xml = map
                 .get(&payload.uuid)

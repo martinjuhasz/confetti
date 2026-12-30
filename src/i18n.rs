@@ -1,7 +1,7 @@
 //! Localisation. Every user-facing text is written in English in the code and passed through
 //! [`t`] or [`tf`] where it leaves the service; the German translations live in `i18n/de_*.rs`.
 //!
-//! The language is one setting for the whole instance (`MOPO_LANG`), not per request: audit entries,
+//! The language is one setting for the whole instance (`CONFETTI_LANG`), not per request: audit entries,
 //! the install page for devices and the names inside a generated profile should all agree.
 
 use std::{

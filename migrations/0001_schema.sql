@@ -1,4 +1,4 @@
--- Mopo schema. Times are Unix seconds (UTC).
+-- conf:etti schema. Times are Unix seconds (UTC).
 
 -- Admins, created on their first sign-in through the OpenID Connect provider.
 CREATE TABLE users (

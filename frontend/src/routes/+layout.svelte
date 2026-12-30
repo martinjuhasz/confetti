@@ -9,7 +9,7 @@
 
 	const loginErrors: Record<string, string> = {
 		login: t('Sign-in was rejected or has expired. Please try again.'),
-		access: t('Your account has no access to Mopo. Only members of the admin group have access.'),
+		access: t('Your account has no access to conf:etti. Only members of the admin group have access.'),
 		provider: t('The sign-in service is currently unreachable.')
 	};
 	const loginError = $derived(loginErrors[page.url.searchParams.get('error') ?? '']);
@@ -36,12 +36,12 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>Mopo</title>
+	<title>conf:etti</title>
 </svelte:head>
 
 {#if data.user}
 	<header>
-		<a class="brand" href="/"><img src={favicon} alt="" width="24" height="24" />Mopo</a>
+		<a class="brand" href="/"><img src={favicon} alt="" width="24" height="24" />conf:etti</a>
 		<nav aria-label={t('Main navigation')}>
 			{#each nav as item (item.href)}
 				<a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
@@ -56,7 +56,7 @@
 {:else}
 	<main class="login">
 		<img src={favicon} alt="" width="56" height="56" />
-		<h1>Mopo</h1>
+		<h1>conf:etti</h1>
 		<p>{t('Configuration profiles for iPhone and iPad')}</p>
 		{#if data.unreachable}
 			<p class="error" role="alert">{t('The service is not responding. Please reload the page later.')}</p>

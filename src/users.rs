@@ -76,13 +76,13 @@ mod tests {
 
     #[test]
     fn access_from_groups() {
-        assert!(is_admin(&["family", "mopo-admins"], "mopo-admins"));
-        assert!(!is_admin(&["family"], "mopo-admins"));
-        assert!(!is_admin::<&str>(&[], "mopo-admins"));
+        assert!(is_admin(&["family", "confetti-admins"], "confetti-admins"));
+        assert!(!is_admin(&["family"], "confetti-admins"));
+        assert!(!is_admin::<&str>(&[], "confetti-admins"));
         // Neither a partial match nor a different case counts.
         assert!(!is_admin(
-            &["mopo-admins-test", "Mopo-Admins"],
-            "mopo-admins"
+            &["confetti-admins-test", "Confetti-Admins"],
+            "confetti-admins"
         ));
     }
 }

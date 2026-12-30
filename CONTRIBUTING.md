@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for looking into Mopo. It is a small project; keep changes small and focused too.
+Thanks for looking into conf:etti. It is a small project; keep changes small and focused too.
 
 ## Before you open a pull request
 

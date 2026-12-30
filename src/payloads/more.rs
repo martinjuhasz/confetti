@@ -599,8 +599,8 @@ pub(super) fn kinds() -> Vec<Kind> {
             label: "Custom payload (XML)",
             category: "Other",
             notice: Some(
-                "For kinds without a form of their own. Mopo only checks that the XML can be read, not that the device accepts it. \
-                 Mopo sets PayloadIdentifier and PayloadUUID itself so that a new version replaces the old one.",
+                "For kinds without a form of their own. conf:etti only checks that the XML can be read, not that the device accepts it. \
+                 conf:etti sets PayloadIdentifier and PayloadUUID itself so that a new version replaces the old one.",
             ),
             summary: "name",
             payload_type: "",

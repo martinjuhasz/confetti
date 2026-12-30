@@ -86,11 +86,11 @@ impl Cookies {
     }
 
     pub fn session_name(&self) -> String {
-        self.name("mopo_session")
+        self.name("confetti_session")
     }
 
     pub fn login_name(&self) -> String {
-        self.name("mopo_login")
+        self.name("confetti_login")
     }
 
     pub fn set(&self, name: &str, value: &str, max_age: i64) -> String {
@@ -177,10 +177,10 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_static("a=1; mopo_session=abc; b=2"),
+            HeaderValue::from_static("a=1; confetti_session=abc; b=2"),
         );
         assert_eq!(
-            cookie_value(&headers, "mopo_session").as_deref(),
+            cookie_value(&headers, "confetti_session").as_deref(),
             Some("abc")
         );
         assert_eq!(cookie_value(&headers, "session"), None);
@@ -190,12 +190,12 @@ mod tests {
     #[test]
     fn cookie_attributes() {
         let https = Cookies::new(true);
-        assert_eq!(https.session_name(), "__Host-mopo_session");
+        assert_eq!(https.session_name(), "__Host-confetti_session");
         let set = https.set(&https.session_name(), "x", 60);
         assert!(set.contains("HttpOnly") && set.contains("Secure") && set.contains("SameSite=Lax"));
         assert!(
             !Cookies::new(false)
-                .set("mopo_session", "x", 60)
+                .set("confetti_session", "x", 60)
                 .contains("Secure")
         );
     }

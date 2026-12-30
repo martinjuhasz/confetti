@@ -425,13 +425,13 @@ impl ProfileInput {
     }
 }
 
-/// Identifier from the reversed host name of the portal, for example `org.example.mopo.<uuid>`.
+/// Identifier from the reversed host name of the portal, for example `org.example.confetti.<uuid>`.
 fn new_identifier(state: &AppState, uuid: &str) -> String {
     let prefix = match state.config.public_url.host() {
         Some(url::Host::Domain(domain)) if domain.contains('.') => {
             domain.split('.').rev().collect::<Vec<_>>().join(".")
         }
-        _ => "mopo".to_owned(),
+        _ => "confetti".to_owned(),
     };
     format!("{prefix}.{}", uuid.to_lowercase())
 }

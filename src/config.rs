@@ -1,4 +1,4 @@
-//! Settings from environment variables (`MOPO_*`).
+//! Settings from environment variables (`CONFETTI_*`).
 
 use std::{env, net::SocketAddr, path::PathBuf};
 
@@ -58,31 +58,32 @@ fn required(name: &str) -> Result<String> {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
-        let listen = var("MOPO_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
+        let listen = var("CONFETTI_LISTEN").unwrap_or_else(|| "0.0.0.0:8080".into());
         let listen = listen
             .parse()
-            .with_context(|| format!("MOPO_LISTEN is not an address: {listen}"))?;
+            .with_context(|| format!("CONFETTI_LISTEN is not an address: {listen}"))?;
 
-        let public_url = parse_public_url(&required("MOPO_PUBLIC_URL")?)?;
+        let public_url = parse_public_url(&required("CONFETTI_PUBLIC_URL")?)?;
 
         Ok(Self {
             listen,
-            data_dir: var("MOPO_DATA_DIR")
+            data_dir: var("CONFETTI_DATA_DIR")
                 .unwrap_or_else(|| "./data".into())
                 .into(),
             public_url,
-            master_key: MasterKey::from_base64(&required("MOPO_MASTER_KEY")?)?,
+            master_key: MasterKey::from_base64(&required("CONFETTI_MASTER_KEY")?)?,
             oidc: OidcConfig {
-                issuer: required("MOPO_OIDC_ISSUER")?,
-                client_id: required("MOPO_OIDC_CLIENT_ID")?,
-                client_secret: var("MOPO_OIDC_CLIENT_SECRET"),
-                scopes: var("MOPO_OIDC_SCOPES")
+                issuer: required("CONFETTI_OIDC_ISSUER")?,
+                client_id: required("CONFETTI_OIDC_CLIENT_ID")?,
+                client_secret: var("CONFETTI_OIDC_CLIENT_SECRET"),
+                scopes: var("CONFETTI_OIDC_SCOPES")
                     .unwrap_or_else(|| "openid profile email groups".into())
                     .split_whitespace()
                     .map(str::to_owned)
                     .collect(),
-                groups_claim: var("MOPO_OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
-                admin_group: var("MOPO_OIDC_ADMIN_GROUP").unwrap_or_else(|| "mopo-admins".into()),
+                groups_claim: var("CONFETTI_OIDC_GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+                admin_group: var("CONFETTI_OIDC_ADMIN_GROUP")
+                    .unwrap_or_else(|| "confetti-admins".into()),
             },
         })
     }
@@ -102,12 +103,13 @@ impl Config {
 }
 
 pub fn parse_public_url(raw: &str) -> Result<Url> {
-    let url = Url::parse(raw).with_context(|| format!("MOPO_PUBLIC_URL is not a URL: {raw}"))?;
+    let url =
+        Url::parse(raw).with_context(|| format!("CONFETTI_PUBLIC_URL is not a URL: {raw}"))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        bail!("MOPO_PUBLIC_URL must start with http:// or https://: {raw}");
+        bail!("CONFETTI_PUBLIC_URL must start with http:// or https://: {raw}");
     }
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        bail!("MOPO_PUBLIC_URL must not contain a path: {raw}");
+        bail!("CONFETTI_PUBLIC_URL must not contain a path: {raw}");
     }
     Ok(url)
 }
@@ -118,22 +120,22 @@ mod tests {
 
     #[test]
     fn public_url_without_path() {
-        assert!(parse_public_url("https://mopo.example.org").is_ok());
+        assert!(parse_public_url("https://confetti.example.org").is_ok());
         assert!(parse_public_url("http://localhost:8080/").is_ok());
-        assert!(parse_public_url("https://mopo.example.org/app").is_err());
-        assert!(parse_public_url("ftp://mopo.example.org").is_err());
-        assert!(parse_public_url("mopo.example.org").is_err());
+        assert!(parse_public_url("https://confetti.example.org/app").is_err());
+        assert!(parse_public_url("ftp://confetti.example.org").is_err());
+        assert!(parse_public_url("confetti.example.org").is_err());
     }
 
     #[test]
     fn debug_hides_the_secret() {
         let oidc = OidcConfig {
             issuer: "https://id.example.org".into(),
-            client_id: "mopo".into(),
+            client_id: "confetti".into(),
             client_secret: Some("top-secret".into()),
             scopes: vec![],
             groups_claim: "groups".into(),
-            admin_group: "mopo-admins".into(),
+            admin_group: "confetti-admins".into(),
         };
         assert!(!format!("{oidc:?}").contains("top-secret"));
     }

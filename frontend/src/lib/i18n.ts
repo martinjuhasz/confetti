@@ -2,7 +2,7 @@ import { de } from './de';
 
 /**
  * Localisation of the interface. Texts are written in English in the code and passed through `t`;
- * the German ones live in `de.ts`. The language is one setting of the whole instance (`MOPO_LANG`),
+ * the German ones live in `de.ts`. The language is one setting of the whole instance (`CONFETTI_LANG`),
  * read from `/api/meta` before the first page renders.
  */
 export type Lang = 'en' | 'de';

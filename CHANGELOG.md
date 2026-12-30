@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- **Breaking:** the project is called conf:etti (was Mopo). Everything that carried the old name changed with it:
+  - environment variables: `MOPO_*` is now `CONFETTI_*`;
+  - the binary and the crate are `confetti`, the database file is `confetti.sqlite` (rename `mopo.sqlite` to keep the data);
+  - API tokens start with `confetti_`; tokens created before stop working, create new ones;
+  - the session cookie has a new name, so everybody signs in once more;
+  - audit lines are logged under the target `confetti::audit`.
+
 ## 0.5.0
 
 - API tokens: created in the interface, sent as `Authorization: Bearer …`. See [docs/API.md](docs/API.md).

@@ -1,4 +1,4 @@
-//! Mopo: a web portal for iOS configuration profiles.
+//! conf:etti: a web portal for iOS configuration profiles.
 
 pub mod assets;
 pub mod audit;

@@ -92,7 +92,7 @@
 				{/if}
 				<p class="muted">
 					{#if imported.kept_identity}
-						{t('The identifier and UUID come from the file: a version from Mopo replaces the existing profile on the device.')}
+						{t('The identifier and UUID come from the file: a version from conf:etti replaces the existing profile on the device.')}
 					{:else}
 						{t('The identifier of the file is already taken here. The profile got its own and sits next to the existing one on the device.')}
 					{/if}

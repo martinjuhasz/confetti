@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use axum::http::{Method, StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use common::*;
-use mopo::render::{PayloadData, Secrets, Snapshot, Stamp, render};
+use confetti::render::{PayloadData, Secrets, Snapshot, Stamp, render};
 use serde_json::{Value, json};
 
 #[tokio::test]
@@ -210,7 +210,7 @@ async fn versions_are_immutable_and_replace_each_other() {
         v1["PayloadIdentifier"]
             .as_string()
             .unwrap()
-            .starts_with("org.example.mopo.")
+            .starts_with("org.example.confetti.")
     );
     assert!(
         v1["PayloadDescription"]
@@ -444,7 +444,7 @@ async fn delete_duplicate_archive() {
 }
 
 /// A profile with all the basic kinds, compared with the stored golden file.
-/// After an intended change: `MOPO_UPDATE_GOLDEN=1 cargo test golden` and review the file.
+/// After an intended change: `CONFETTI_UPDATE_GOLDEN=1 cargo test golden` and review the file.
 #[test]
 fn golden_all_kinds() {
     let fields = |v: Value| v.as_object().unwrap().clone();
@@ -461,7 +461,7 @@ fn golden_all_kinds() {
         name: "Example Family".into(),
         description: "Accounts for the iPhone".into(),
         organization: "Example".into(),
-        identifier: "org.example.mopo.test".into(),
+        identifier: "org.example.confetti.test".into(),
         uuid: "00000000-0000-4000-8000-000000000000".into(),
         removal_date: None,
         consent_text: String::new(),
@@ -572,12 +572,12 @@ fn golden_all_kinds() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/golden/all-kinds.mobileconfig"
     );
-    if std::env::var_os("MOPO_UPDATE_GOLDEN").is_some() {
+    if std::env::var_os("CONFETTI_UPDATE_GOLDEN").is_some() {
         std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
         std::fs::write(path, &actual).unwrap();
     }
     let expected = std::fs::read_to_string(path)
-        .expect("golden file missing; create it with MOPO_UPDATE_GOLDEN=1");
+        .expect("golden file missing; create it with CONFETTI_UPDATE_GOLDEN=1");
     assert_eq!(actual, expected);
 
     // The redacted version contains not a single secret.
@@ -597,7 +597,7 @@ fn golden_all_kinds() {
 }
 
 /// The further kinds, compared with the stored golden file
-/// (`tests/golden/more-kinds.mobileconfig`, regenerate with `MOPO_UPDATE_GOLDEN=1 cargo test golden`).
+/// (`tests/golden/more-kinds.mobileconfig`, regenerate with `CONFETTI_UPDATE_GOLDEN=1 cargo test golden`).
 #[test]
 fn golden_more_kinds() {
     let fields = |v: Value| v.as_object().unwrap().clone();
@@ -611,7 +611,7 @@ fn golden_more_kinds() {
     };
     let der = STANDARD.encode([0x30u8, 0x03, 0x02, 0x01, 0x01]);
     let font = STANDARD.encode(b"OTTO\x00\x01");
-    let restrictions: serde_json::Map<String, Value> = mopo::payloads::kind("restrictions")
+    let restrictions: serde_json::Map<String, Value> = confetti::payloads::kind("restrictions")
         .unwrap()
         .fields
         .iter()
@@ -625,7 +625,7 @@ fn golden_more_kinds() {
         name: "Example Office".into(),
         description: String::new(),
         organization: "Example".into(),
-        identifier: "org.example.mopo.more".into(),
+        identifier: "org.example.confetti.more".into(),
         uuid: "00000000-0000-4000-8000-000000000100".into(),
         removal_date: Some("2027-06-30".into()),
         consent_text: "This profile sets up the accounts of the office.".into(),
@@ -777,10 +777,10 @@ fn golden_more_kinds() {
         .map(|p| (p.uuid.clone(), p.kind.clone()))
         .collect();
     for p in &snapshot.payloads {
-        let kind = mopo::payloads::kind(&p.kind).unwrap();
+        let kind = confetti::payloads::kind(&p.kind).unwrap();
         let stored = p.secrets.iter().cloned().collect();
         let checked =
-            mopo::payloads::check(kind, &p.fields, &serde_json::Map::new(), &stored, &all)
+            confetti::payloads::check(kind, &p.fields, &serde_json::Map::new(), &stored, &all)
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.kind));
         assert_eq!(
             checked.fields, p.fields,
@@ -825,11 +825,11 @@ fn golden_more_kinds() {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/golden/more-kinds.mobileconfig"
     );
-    if std::env::var_os("MOPO_UPDATE_GOLDEN").is_some() {
+    if std::env::var_os("CONFETTI_UPDATE_GOLDEN").is_some() {
         std::fs::write(path, &actual).unwrap();
     }
     let expected = std::fs::read_to_string(path)
-        .expect("golden file missing; create it with MOPO_UPDATE_GOLDEN=1");
+        .expect("golden file missing; create it with CONFETTI_UPDATE_GOLDEN=1");
     assert_eq!(actual, expected);
 
     let redacted =

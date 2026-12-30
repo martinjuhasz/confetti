@@ -280,8 +280,8 @@ pub(super) const DE: &[(&str, &str)] = &[
     ),
     ("Custom payload (XML)", "Eigener Payload (XML)"),
     (
-        "For kinds without a form of their own. Mopo only checks that the XML can be read, not that the device accepts it. Mopo sets PayloadIdentifier and PayloadUUID itself so that a new version replaces the old one.",
-        "Für Arten ohne eigenes Formular. Mopo prüft nur, ob das XML lesbar ist, nicht ob das Gerät es annimmt. PayloadIdentifier und PayloadUUID setzt Mopo selbst, damit eine neue Version die alte ersetzt.",
+        "For kinds without a form of their own. conf:etti only checks that the XML can be read, not that the device accepts it. conf:etti sets PayloadIdentifier and PayloadUUID itself so that a new version replaces the old one.",
+        "Für Arten ohne eigenes Formular. conf:etti prüft nur, ob das XML lesbar ist, nicht ob das Gerät es annimmt. PayloadIdentifier und PayloadUUID setzt conf:etti selbst, damit eine neue Version die alte ersetzt.",
     ),
     (
         "Only shown in the list of payloads.",
