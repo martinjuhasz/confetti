@@ -241,6 +241,19 @@ fn render_payload(
 
     // Whatever does not follow one to one from a field.
     match kind.id {
+        "mail" => {
+            // `OutgoingPasswordSameAsIncomingPassword` only makes iOS ask once for both passwords. It does
+            // not apply a password from the profile to outgoing mail, so that one is written out.
+            if dict.get("OutgoingPasswordSameAsIncomingPassword") == Some(&Plist::Boolean(true))
+                && let Some(password) = dict.get("IncomingPassword").cloned()
+            {
+                dict.insert("OutgoingPassword".into(), password);
+                dict.insert(
+                    "OutgoingPasswordSameAsIncomingPassword".into(),
+                    false.into(),
+                );
+            }
+        }
         "subscribed_calendar" => {
             let https = fields
                 .get("url")

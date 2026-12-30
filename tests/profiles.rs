@@ -123,9 +123,10 @@ async fn password_leaves_the_service_only_in_the_finished_profile() {
     );
     assert_eq!(
         payload["OutgoingPasswordSameAsIncomingPassword"].as_boolean(),
-        Some(true)
+        Some(false)
     );
-    assert!(!payload.contains_key("OutgoingPassword"));
+    // iOS does not take the incoming password for outgoing mail by itself.
+    assert_eq!(payload["OutgoingPassword"].as_string(), Some(PASSWORD));
 }
 
 #[tokio::test]
@@ -245,7 +246,14 @@ async fn versions_are_immutable_and_replace_each_other() {
     portal
         .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
         .await;
-    assert!(!first_payload(&portal.download(id, 3).await).contains_key("IncomingPassword"));
+    // Without a password the device asks, once for both servers.
+    let third = portal.download(id, 3).await;
+    let without = first_payload(&third);
+    assert!(!without.contains_key("IncomingPassword") && !without.contains_key("OutgoingPassword"));
+    assert_eq!(
+        without["OutgoingPasswordSameAsIncomingPassword"].as_boolean(),
+        Some(true)
+    );
     assert_eq!(
         first_payload(&portal.download(id, 2).await)["IncomingPassword"].as_string(),
         Some(PASSWORD)

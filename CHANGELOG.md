@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1
+
+- A mail account with “Same password as for incoming mail” no longer asks for the password after installation. iOS
+  does not use the incoming password from the profile for outgoing mail, so the profile now contains it for both
+  servers. Published versions stay as they are: change something in an affected profile, publish it again and
+  reinstall it.
+
 ## 0.11.0
 
 - A web clip can take its icon from its website: “Fetch icon from URL” looks for touch icons, the web app manifest
