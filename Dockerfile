@@ -13,6 +13,8 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY migrations ./migrations
 COPY src ./src
+# The guide the service serves at /api/docs is compiled in.
+COPY docs ./docs
 COPY --from=frontend /app/frontend/build ./frontend/build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \

@@ -14,7 +14,7 @@ pub fn may_sign_in<S: AsRef<str>>(groups: &[S], group: Option<&str>) -> bool {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct User {
     pub id: i64,
     pub name: String,

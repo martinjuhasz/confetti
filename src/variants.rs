@@ -8,14 +8,14 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    routing::{post, put},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState, audit,
@@ -26,17 +26,14 @@ use crate::{
     session::CurrentUser,
 };
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/profiles/{id}/variables", put(set_variables))
-        .route("/profiles/{id}/variants", post(create))
-        .route(
-            "/profiles/{id}/variants/{variant_id}",
-            put(update).delete(remove),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(set_variables))
+        .routes(routes!(create))
+        .routes(routes!(update, remove))
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, utoipa::ToSchema)]
 pub struct Variable {
     /// Name of the placeholder, written `{{key}}` in the profile.
     pub key: String,
@@ -46,10 +43,11 @@ pub struct Variable {
     pub secret: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct VariantOut {
     pub id: i64,
     pub name: String,
+    #[schema(value_type = Object)]
     pub values: Map<String, Value>,
     /// Names of the stored secret values.
     pub secrets: Vec<String>,
@@ -181,12 +179,17 @@ fn problem(field: impl Into<String>, message: impl Into<String>) -> ApiError {
     }])
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct VariablesInput {
     variables: Vec<Variable>,
 }
 
 /// Defines the placeholders of the profile. Values of removed placeholders are deleted.
+///
+/// The list replaces the existing one, so send every placeholder that is to stay.
+#[utoipa::path(put, path = "/profiles/{id}/variables", tag = "Placeholders and variants", params(("id" = i64, Path, description = "Profile")), request_body = VariablesInput, responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn set_variables(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -269,13 +272,15 @@ async fn set_variables(
     Ok(Json(detail))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct VariantInput {
     name: String,
     #[serde(default)]
+    #[schema(value_type = Object)]
     values: Map<String, Value>,
     /// Per secret placeholder the new value, `null` to delete; if absent, the stored one stays.
     #[serde(default)]
+    #[schema(value_type = Object)]
     secrets: Map<String, Value>,
 }
 
@@ -394,6 +399,12 @@ async fn write(
     Ok((id, name))
 }
 
+/// Creates a variant: one set of values for the placeholders, for a person, a device or a mailbox.
+///
+/// Values are not part of a version: a changed value takes effect with the next download.
+#[utoipa::path(post, path = "/profiles/{id}/variants", tag = "Placeholders and variants", params(("id" = i64, Path, description = "Profile")), request_body = VariantInput, responses(
+    (status = 201, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn create(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -412,6 +423,11 @@ async fn create(
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
+/// Changes a variant. `values` replaces the ordinary values; in `secrets`, a value sets it, `null` deletes
+/// it, and an absent key keeps what is stored.
+#[utoipa::path(put, path = "/profiles/{id}/variants/{variant_id}", tag = "Placeholders and variants", params(("id" = i64, Path, description = "Profile"), ("variant_id" = i64, Path, description = "Variant")), request_body = VariantInput, responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn update(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -439,6 +455,9 @@ async fn update(
 }
 
 /// Removes a variant together with its values and its download links.
+#[utoipa::path(delete, path = "/profiles/{id}/variants/{variant_id}", tag = "Placeholders and variants", params(("id" = i64, Path, description = "Profile"), ("variant_id" = i64, Path, description = "Variant")), responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn remove(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,

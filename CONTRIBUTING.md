@@ -19,6 +19,8 @@ cargo test
 - A new payload kind is a list of fields in `src/payloads/more.rs`. Take the key names from Apple's
   [device-management](https://github.com/apple/device-management) schema, add the kind to the golden-file test
   and regenerate the golden files.
+- A new endpoint gets a doc comment and `#[utoipa::path(…)]` and is registered with `routes!`, so that it appears
+  in `/api/openapi.json`. `docs/API.md` explains how the pieces fit together and does not list endpoints.
 - Never put real credentials, hostnames of private infrastructure or personal data into tests, examples or
   fixtures. Use `example.org` and made-up names.
 - Secrets must not leave the service except inside a downloaded profile. A new endpoint that returns payload

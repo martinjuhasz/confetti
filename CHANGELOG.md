@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+- Every instance describes its own API. `/api/openapi.json` lists every endpoint with its parameters, request
+  body and responses; it is generated from the code, so it cannot fall behind. `/api/docs` serves the guide for
+  scripts and agents: how conf:etti works, how to handle tokens and passwords, and two complete runs. Both need
+  no token.
+- The page “API tokens” shows the address of the guide, also next to a token that was just created.
+- `docs/API.md` is now that guide and no longer lists the endpoints by hand. Its two runs are covered by a test.
+- `AGENTS.md` for coding agents that work on the code.
+- The image needs `docs/` at build time. If you build with a Dockerfile of your own, copy it next to `src/`.
+
 ## 0.8.0
 
 - A new interface. Profiles are cards in the colour of what they mainly contain, and a profile is worked on in

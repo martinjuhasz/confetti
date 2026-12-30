@@ -5,12 +5,12 @@ use std::collections::HashMap;
 
 use anyhow::Context;
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, Query, State},
-    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState,
@@ -22,23 +22,32 @@ use crate::{
     session::CurrentUser,
 };
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/profiles/{id}/diff", get(compare))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(compare))
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct Line {
     pub label: String,
     pub before: Option<String>,
     pub after: Option<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct Change {
     pub title: String,
     /// `added`, `removed` or `changed`.
     pub change: &'static str,
     pub lines: Vec<Line>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct Comparison {
+    /// Older side; `null` when there is none and everything counts as new.
+    from: Option<i64>,
+    /// Newer side; `null` stands for the draft.
+    to: Option<i64>,
+    changes: Vec<Change>,
 }
 
 fn title(payload: &PayloadData) -> String {
@@ -244,7 +253,8 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<Change> {
     changes
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct CompareQuery {
     /// Older side; if omitted, the version before `to`, or the latest one for the draft.
     from: Option<i64>,
@@ -252,12 +262,19 @@ struct CompareQuery {
     to: Option<i64>,
 }
 
+/// What changed between two states of a profile.
+///
+/// Without `to` the newer side is the draft; without `from` the older side is the version before. Passwords
+/// never appear, only the fact that they changed.
+#[utoipa::path(get, path = "/profiles/{id}/diff", tag = "Versions", params(("id" = i64, Path, description = "Profile"), CompareQuery), responses(
+    (status = 200, description = "The changes, payload by payload", body = Comparison)
+))]
 async fn compare(
     _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Query(query): Query<CompareQuery>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Comparison>, ApiError> {
     let mut conn = state.db.acquire().await?;
     let version =
         async |conn: &mut sqlx::SqliteConnection, number: i64| -> Result<Snapshot, ApiError> {
@@ -304,7 +321,9 @@ async fn compare(
             &new,
         ),
     };
-    Ok(Json(
-        serde_json::json!({ "from": from, "to": query.to, "changes": changes }),
-    ))
+    Ok(Json(Comparison {
+        from,
+        to: query.to,
+        changes,
+    }))
 }

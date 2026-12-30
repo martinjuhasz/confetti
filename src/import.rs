@@ -7,11 +7,12 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
-use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
+use axum::{Json, extract::State, http::StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use plist::{Dictionary, Value as Plist};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState, audit,
@@ -19,13 +20,13 @@ use crate::{
     error::ApiError,
     i18n::{t, tf},
     payloads::{self, Encode, Field, FieldError, Input, Kind},
-    profiles::{self, ProfileInput},
+    profiles::{self, ProfileDetail, ProfileInput},
     render::{self, PayloadData, SecretMap, Secrets, Snapshot},
     session::CurrentUser,
 };
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/profiles/import", post(import))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(import))
 }
 
 /// Keys that every payload carries and that conf:etti sets itself.
@@ -382,13 +383,32 @@ fn as_raw(
     })
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct ImportInput {
-    /// `{name, data}` with the content as Base64.
+    #[schema(value_type = ImportFile)]
     file: Value,
 }
 
-#[derive(Debug, Serialize)]
+/// Only describes `ImportInput::file` in the API description.
+#[derive(utoipa::ToSchema)]
+#[allow(dead_code)]
+struct ImportFile {
+    /// File name; not used.
+    name: Option<String>,
+    /// The file as Base64.
+    data: String,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ImportResult {
+    profile: ProfileDetail,
+    /// One entry per payload of the file, in its order.
+    imported: Vec<Imported>,
+    /// The profile kept identifier and UUID of the file, so it replaces the original on a device.
+    kept_identity: bool,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct Imported {
     title: String,
     /// `form`: taken over as a form; `raw`: unchanged as a raw payload.
@@ -410,11 +430,18 @@ fn valid_uuid(text: &str) -> bool {
         })
 }
 
+/// Imports a `.mobileconfig` file as a new profile; signed files work too.
+///
+/// A payload becomes a form payload only if the form reproduces every key of the original with the same value;
+/// otherwise it is kept verbatim as kind `raw`.
+#[utoipa::path(post, path = "/profiles/import", tag = "Profiles", request_body = ImportInput, responses(
+    (status = 201, description = "The new profile and what became of each payload", body = ImportResult)
+))]
 async fn import(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Json(input): Json<ImportInput>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<ImportResult>), ApiError> {
     let data = input
         .file
         .get("data")
@@ -561,6 +588,10 @@ async fn import(
     let detail = profiles::read_detail(&state, id).await?;
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "profile": detail, "imported": report, "kept_identity": kept_identity })),
+        Json(ImportResult {
+            profile: detail,
+            imported: report,
+            kept_identity,
+        }),
     ))
 }

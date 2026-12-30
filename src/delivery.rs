@@ -8,10 +8,10 @@ use axum::{
     extract::{Path, State},
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{delete, get},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState, audit,
@@ -24,10 +24,10 @@ use crate::{
     variants,
 };
 
-pub fn api_routes() -> Router<AppState> {
-    Router::new()
-        .route("/profiles/{id}/links", get(list_links).post(create_link))
-        .route("/profiles/{id}/links/{link_id}", delete(revoke_link))
+pub fn api_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_links, create_link))
+        .routes(routes!(revoke_link))
 }
 
 /// Pages for devices, without sign-in.
@@ -50,7 +50,7 @@ async fn profile_name(state: &AppState, id: i64) -> Result<String, ApiError> {
 /// Lifetimes on offer, in hours. Short by default because the link gives away the passwords.
 const LIFETIMES: [i64; 4] = [1, 24, 24 * 7, 24 * 30];
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Link {
     pub id: i64,
     pub label: String,
@@ -126,6 +126,12 @@ fn link(row: LinkRow) -> Link {
     }
 }
 
+/// The links of a profile with their state and use.
+///
+/// A link always delivers the latest published version; publishing again does not require a new link.
+#[utoipa::path(get, path = "/profiles/{id}/links", tag = "Links", params(("id" = i64, Path, description = "Profile")), responses(
+    (status = 200, description = "The links, without their URLs", body = [Link])
+))]
 async fn list_links(
     _: CurrentUser,
     State(state): State<AppState>,
@@ -141,7 +147,7 @@ async fn list_links(
     Ok(Json(rows.into_iter().map(link).collect()))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct LinkInput {
     #[serde(default)]
     label: String,
@@ -153,13 +159,28 @@ struct LinkInput {
     variant_id: Option<i64>,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct CreatedLink {
+    link: Link,
+    /// The install page for the device. It appears only here: keep it, or create a new link.
+    url: String,
+    /// The same address as a QR code.
+    qr_svg: String,
+}
+
 /// Creates a link. Its address and QR code appear only in this response; only the hash is stored.
+///
+/// A profile with placeholders needs `variant_id`.
+#[utoipa::path(post, path = "/profiles/{id}/links", tag = "Links", params(("id" = i64, Path, description = "Profile")), request_body = LinkInput, responses(
+    (status = 201, description = "The link with its URL and QR code", body = CreatedLink),
+    (status = 409, description = "Nothing has been published yet, or the variant is missing or lacks a value", body = crate::error::ErrorBody)
+))]
 async fn create_link(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
     Json(input): Json<LinkInput>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<CreatedLink>), ApiError> {
     let name = profile_name(&state, id).await?;
     let label = input.label.trim().to_owned();
     let mut errors = Vec::new();
@@ -252,10 +273,18 @@ async fn create_link(
     audit::record(&user.name, Some((id, &name)), &text);
     Ok((
         StatusCode::CREATED,
-        Json(json!({ "link": link(row), "url": url, "qr_svg": qr })),
+        Json(CreatedLink {
+            link: link(row),
+            url,
+            qr_svg: qr,
+        }),
     ))
 }
 
+/// Revokes a link. It delivers nothing from then on.
+#[utoipa::path(delete, path = "/profiles/{id}/links/{link_id}", tag = "Links", params(("id" = i64, Path, description = "Profile"), ("link_id" = i64, Path, description = "Link")), responses(
+    (status = 204, description = "Revoked")
+))]
 async fn revoke_link(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,

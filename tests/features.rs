@@ -611,3 +611,86 @@ async fn variants() {
     let after = portal.ok(Method::GET, &path, None).await;
     assert_eq!(after["variants"][0]["values"], json!({ "name": "Kim" }));
 }
+
+/// The two runs of the guide (`docs/API.md`), with the bodies as printed there.
+#[tokio::test]
+async fn the_runs_of_the_guide_work() {
+    let portal = setup().await;
+
+    // A complete run: the payload is created without its password, a person adds it later.
+    let id = portal.new_profile("Home Wi-Fi").await;
+    let path = format!("/api/profiles/{id}");
+    let wifi = json!({ "kind": "wifi", "fields": { "ssid": "Example Net", "encryption": "WPA2" } });
+    let profile = portal
+        .ok(Method::POST, &format!("{path}/payloads"), Some(wifi))
+        .await;
+    let payload = profile["payloads"][0]["id"].as_i64().unwrap();
+    // Nothing stops a profile from being published without the password: the list of secrets tells.
+    assert_eq!(profile["payloads"][0]["secrets"], json!([]));
+    let fields = profile["payloads"][0]["fields"].clone();
+    let profile = portal
+        .ok(
+            Method::PUT,
+            &format!("{path}/payloads/{payload}"),
+            Some(json!({ "fields": fields, "secrets": { "password": PASSWORD } })),
+        )
+        .await;
+    assert_eq!(profile["payloads"][0]["secrets"], json!(["password"]));
+    let publish = json!({ "note": "first version" });
+    portal
+        .ok(Method::POST, &format!("{path}/publish"), Some(publish))
+        .await;
+    let link = json!({ "label": "Robin’s iPhone", "hours": 24 });
+    let created = portal
+        .ok(Method::POST, &format!("{path}/links"), Some(link))
+        .await;
+    assert!(created["url"].as_str().unwrap().starts_with(ORIGIN));
+
+    // One profile for several people.
+    let id = portal.new_profile("Calendar").await;
+    let path = format!("/api/profiles/{id}");
+    let variables = json!({"variables": [
+        { "key": "email",    "label": "E-mail address", "secret": false },
+        { "key": "password", "label": "Password",       "secret": true }
+    ]});
+    portal
+        .ok(Method::PUT, &format!("{path}/variables"), Some(variables))
+        .await;
+    let caldav = json!({
+        "kind": "caldav",
+        "fields": { "description": "Calendar", "host": "cal.example.org", "username": "{{email}}" },
+        "secrets": { "password": "{{password}}" }
+    });
+    portal
+        .ok(Method::POST, &format!("{path}/payloads"), Some(caldav))
+        .await;
+    let variant = json!({ "name": "Robin", "values": { "email": "robin@example.org" } });
+    let profile = portal
+        .ok(Method::POST, &format!("{path}/variants"), Some(variant))
+        .await;
+    assert_eq!(profile["variants"][0]["complete"], false);
+    let variant_id = profile["variants"][0]["id"].as_i64().unwrap();
+    portal
+        .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
+        .await;
+    let link = json!({ "label": "Robin", "hours": 24, "variant_id": variant_id });
+    // A link needs a complete variant: the secret value is still missing.
+    let (status, body) = portal
+        .call(Method::POST, &format!("{path}/links"), Some(link.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    portal
+        .ok(
+            Method::PUT,
+            &format!("{path}/variants/{variant_id}"),
+            Some(json!({ "name": "Robin", "values": { "email": "robin@example.org" }, "secrets": { "password": PASSWORD } })),
+        )
+        .await;
+    let created = portal
+        .ok(Method::POST, &format!("{path}/links"), Some(link))
+        .await;
+    let file = created["url"].as_str().unwrap().replace(ORIGIN, "") + "/profile.mobileconfig";
+    let (status, bytes) = portal.raw(Method::GET, &file, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&bytes).contains(PASSWORD));
+}

@@ -30,6 +30,20 @@ pub enum ApiError {
     Internal(#[from] anyhow::Error),
 }
 
+/// What every error answers with.
+#[derive(utoipa::ToSchema)]
+#[schema(as = Error)]
+#[allow(dead_code)]
+pub struct ErrorBody {
+    /// Stable word for the kind of error: `unauthorized`, `forbidden`, `not_found`, `bad_request`, `conflict`,
+    /// `invalid` or `internal`.
+    error: String,
+    /// For a person, in the language of the instance.
+    message: String,
+    /// With `invalid`: one entry per problem. `field` is stable, `message` is for a person.
+    fields: Option<Vec<FieldError>>,
+}
+
 impl From<sqlx::Error> for ApiError {
     fn from(e: sqlx::Error) -> Self {
         Self::Internal(e.into())

@@ -4,15 +4,15 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Context;
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, Query, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState, audit,
@@ -26,33 +26,24 @@ use crate::{
     variants::{self, Variable, VariantOut},
 };
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/payload-kinds", get(kinds))
-        .route("/profiles", get(list).post(create))
-        .route("/profiles/{id}", get(detail).put(update).delete(delete))
-        .route("/profiles/{id}/archive", post(archive))
-        .route("/profiles/{id}/duplicate", post(duplicate))
-        .route("/profiles/{id}/payloads", post(add_payload))
-        .route(
-            "/profiles/{id}/payloads/{payload_id}",
-            put(update_payload).delete(delete_payload),
-        )
-        .route("/profiles/{id}/preview", get(preview_draft))
-        .route("/profiles/{id}/publish", post(publish))
-        .route(
-            "/profiles/{id}/versions/{number}/preview",
-            get(preview_version),
-        )
-        .route(
-            "/profiles/{id}/versions/{number}/download",
-            get(download_version),
-        )
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(kinds))
+        .routes(routes!(list, create))
+        .routes(routes!(detail, update, delete))
+        .routes(routes!(archive))
+        .routes(routes!(duplicate))
+        .routes(routes!(add_payload))
+        .routes(routes!(update_payload, delete_payload))
+        .routes(routes!(preview_draft))
+        .routes(routes!(publish))
+        .routes(routes!(preview_version))
+        .routes(routes!(download_version))
 }
 
 // ---------------------------------------------------------------- Output
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ProfileSummary {
     pub id: i64,
     pub name: String,
@@ -77,13 +68,14 @@ pub struct ProfileSummary {
     pub link_count: i64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct PayloadOut {
     pub id: i64,
     /// References from other payloads point here, for example a VPN to its certificate.
     pub uuid: String,
     pub kind: String,
     pub title: String,
+    #[schema(value_type = Object)]
     pub fields: Map<String, Value>,
     /// Names of the secrets that are set. The values leave the service only inside the finished profile.
     pub secrets: Vec<String>,
@@ -91,7 +83,7 @@ pub struct PayloadOut {
     pub placeholders: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct VersionOut {
     pub number: i64,
     pub note: String,
@@ -99,7 +91,7 @@ pub struct VersionOut {
     pub published_by: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ProfileDetail {
     #[serde(flatten)]
     pub summary: ProfileSummary,
@@ -367,10 +359,23 @@ pub(crate) async fn read_detail(state: &AppState, id: i64) -> Result<ProfileDeta
 
 // ---------------------------------------------------------------- Profiles
 
+/// The field reference: every payload kind conf:etti has a form for.
+///
+/// Per field it gives the key, the input type with its options or limits, whether it is required, its default
+/// and the condition under which it applies (`show_if`). This is what `fields` and `secrets` of a payload may
+/// contain; it comes from the same definitions that validate the input. Labels are in the language of the
+/// instance, keys and values are not.
+#[utoipa::path(get, path = "/payload-kinds", tag = "Payloads", responses(
+    (status = 200, description = "Every kind with its fields", body = [Kind])
+))]
 async fn kinds(_: CurrentUser) -> Json<&'static [Kind]> {
     Json(payloads::kinds())
 }
 
+/// All profiles, as summaries.
+#[utoipa::path(get, path = "/profiles", tag = "Profiles", responses(
+    (status = 200, description = "All profiles, newest change first", body = [ProfileSummary])
+))]
 async fn list(
     _: CurrentUser,
     State(state): State<AppState>,
@@ -383,7 +388,7 @@ async fn list(
     Ok(Json(rows.into_iter().map(summary).collect()))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(crate) struct ProfileInput {
     pub(crate) name: String,
     #[serde(default)]
@@ -486,6 +491,10 @@ pub(crate) async fn insert_profile(
     Ok((id, uuid))
 }
 
+/// Creates a profile with an empty draft.
+#[utoipa::path(post, path = "/profiles", tag = "Profiles", request_body = ProfileInput, responses(
+    (status = 201, description = "The new profile", body = ProfileDetail)
+))]
 async fn create(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -499,6 +508,10 @@ async fn create(
     Ok((StatusCode::CREATED, Json(read_detail(&state, id).await?)))
 }
 
+/// The profile: general settings, draft payloads, placeholders, variants and versions.
+#[utoipa::path(get, path = "/profiles/{id}", tag = "Profiles", params(("id" = i64, Path, description = "Profile")), responses(
+    (status = 200, description = "The profile", body = ProfileDetail)
+))]
 async fn detail(
     _: CurrentUser,
     State(state): State<AppState>,
@@ -507,6 +520,10 @@ async fn detail(
     Ok(Json(read_detail(&state, id).await?))
 }
 
+/// Changes the general settings. They belong to the draft and reach devices with the next version.
+#[utoipa::path(put, path = "/profiles/{id}", tag = "Profiles", params(("id" = i64, Path, description = "Profile")), request_body = ProfileInput, responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn update(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -539,11 +556,15 @@ async fn update(
     Ok(Json(read_detail(&state, id).await?))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct ArchiveInput {
     archived: bool,
 }
 
+/// Archives a profile or takes it back. While a profile is archived, its links deliver nothing.
+#[utoipa::path(post, path = "/profiles/{id}/archive", tag = "Profiles", params(("id" = i64, Path, description = "Profile")), request_body = ArchiveInput, responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn archive(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -570,6 +591,10 @@ async fn archive(
 
 /// Deleting works only as long as nothing has been published. After that a device may carry the profile;
 /// it is then archived instead of deleted.
+#[utoipa::path(delete, path = "/profiles/{id}", tag = "Profiles", params(("id" = i64, Path, description = "Profile")), responses(
+    (status = 204, description = "Deleted"),
+    (status = 409, description = "A version has been published; archive the profile instead", body = crate::error::ErrorBody)
+))]
 async fn delete(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -605,6 +630,9 @@ async fn delete(
 
 /// Copies the draft into a new profile with its own identifier and its own UUIDs,
 /// so that both can sit side by side on one device.
+#[utoipa::path(post, path = "/profiles/{id}/duplicate", tag = "Profiles", params(("id" = i64, Path, description = "Profile")), responses(
+    (status = 201, description = "The copy", body = ProfileDetail)
+))]
 async fn duplicate(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -700,17 +728,28 @@ pub(crate) async fn other_payloads(
     )
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PayloadInput {
     /// Only when creating; the kind of a payload does not change afterwards.
     #[serde(default)]
     kind: String,
     #[serde(default)]
+    #[schema(value_type = Object)]
     fields: Map<String, Value>,
     #[serde(default)]
+    #[schema(value_type = Object)]
     secrets: Map<String, Value>,
 }
 
+/// Adds a payload to the draft.
+///
+/// `fields` and `secrets` follow the kind as `GET /api/payload-kinds` describes it: fields of input type
+/// `secret`, and files marked secret, go into `secrets`, everything else into `fields`. Text and secret fields
+/// may contain placeholders, written `{{key}}`. The kind `raw` takes any payload without a form: its name in
+/// `fields.name` and the XML `<dict>` of the payload in `secrets.xml`.
+#[utoipa::path(post, path = "/profiles/{id}/payloads", tag = "Payloads", params(("id" = i64, Path, description = "Profile")), request_body = PayloadInput, responses(
+    (status = 201, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn add_payload(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -761,6 +800,12 @@ async fn add_payload(
     Ok((StatusCode::CREATED, Json(detail)))
 }
 
+/// Replaces the fields of a payload.
+///
+/// In `secrets`, a value sets it, `null` deletes it, and an absent key keeps what is stored. `kind` is ignored.
+#[utoipa::path(put, path = "/profiles/{id}/payloads/{payload_id}", tag = "Payloads", params(("id" = i64, Path, description = "Profile"), ("payload_id" = i64, Path, description = "Payload of the draft")), request_body = PayloadInput, responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn update_payload(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -813,6 +858,10 @@ async fn update_payload(
     Ok(Json(detail))
 }
 
+/// Removes a payload from the draft.
+#[utoipa::path(delete, path = "/profiles/{id}/payloads/{payload_id}", tag = "Payloads", params(("id" = i64, Path, description = "Profile"), ("payload_id" = i64, Path, description = "Payload of the draft")), responses(
+    (status = 200, description = "The whole profile after the change", body = ProfileDetail)
+))]
 async fn delete_payload(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -844,9 +893,15 @@ async fn delete_payload(
 
 // ---------------------------------------------------------------- Versions
 
-fn xml_response(bytes: Vec<u8>) -> Result<Json<Value>, ApiError> {
+/// A profile as text, for reading. Secrets are blacked out.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct Preview {
+    xml: String,
+}
+
+fn xml_response(bytes: Vec<u8>) -> Result<Json<Preview>, ApiError> {
     let xml = String::from_utf8(bytes).context("profile is not UTF-8")?;
-    Ok(Json(json!({ "xml": xml })))
+    Ok(Json(Preview { xml }))
 }
 
 /// The placeholders a payload uses in its fields and secrets, each once, in order of appearance.
@@ -903,23 +958,30 @@ pub(crate) fn mark_secrets(draft: &mut Snapshot, secrets: &SecretMap, key: &Mast
 }
 
 /// The draft as a profile, with redacted passwords.
+#[utoipa::path(get, path = "/profiles/{id}/preview", tag = "Payloads", params(("id" = i64, Path, description = "Profile")), responses(
+    (status = 200, description = "The profile as XML", body = Preview)
+))]
 async fn preview_draft(
     _: CurrentUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Preview>, ApiError> {
     let mut conn = state.db.acquire().await?;
     let (draft, _) = load_draft(&mut conn, id).await?;
     xml_response(render::render(&draft, Secrets::Redacted, None)?)
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 struct PublishInput {
     #[serde(default)]
     note: String,
 }
 
 /// Turns the draft into the next, immutable version.
+#[utoipa::path(post, path = "/profiles/{id}/publish", tag = "Versions", params(("id" = i64, Path, description = "Profile")), request_body = PublishInput, responses(
+    (status = 201, description = "The profile with its new version", body = ProfileDetail),
+    (status = 409, description = "The draft cannot be published: it is empty, unchanged or incomplete; `message` says which", body = crate::error::ErrorBody)
+))]
 async fn publish(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,
@@ -1021,11 +1083,15 @@ async fn publish(
     Ok((StatusCode::CREATED, Json(read_detail(&state, id).await?)))
 }
 
+/// A published version as a profile, with redacted passwords.
+#[utoipa::path(get, path = "/profiles/{id}/versions/{number}/preview", tag = "Versions", params(("id" = i64, Path, description = "Profile"), ("number" = i64, Path, description = "Version number, counted from 1")), responses(
+    (status = 200, description = "The profile as XML", body = Preview)
+))]
 async fn preview_version(
     _: CurrentUser,
     State(state): State<AppState>,
     Path((id, number)): Path<(i64, i64)>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Preview>, ApiError> {
     let row: Option<(String, i64)> = sqlx::query_as(
         "SELECT snapshot, published_at FROM profile_versions WHERE profile_id = ? AND number = ?",
     )
@@ -1163,12 +1229,18 @@ impl VersionFile {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct DownloadQuery {
     /// Variant whose values are filled in.
     variant: Option<i64>,
 }
 
+/// The real `.mobileconfig` of a version, **with passwords in clear text**.
+#[utoipa::path(get, path = "/profiles/{id}/versions/{number}/download", tag = "Versions", params(("id" = i64, Path, description = "Profile"), ("number" = i64, Path, description = "Version number, counted from 1"), DownloadQuery), responses(
+    (status = 200, description = "The `.mobileconfig` file", body = String, content_type = "application/x-apple-aspen-config"),
+    (status = 409, description = "The profile has placeholders and `variant` is missing or lacks values", body = crate::error::ErrorBody)
+))]
 async fn download_version(
     CurrentUser(user): CurrentUser,
     State(state): State<AppState>,

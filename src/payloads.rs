@@ -19,7 +19,7 @@ use crate::i18n::{t, tf};
 
 mod more;
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
     Plain,
@@ -32,7 +32,7 @@ pub enum Format {
     Email,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FileFormat {
     /// X.509 certificate, DER or PEM; stored as DER.
@@ -57,7 +57,7 @@ pub enum Encode {
     IntArray,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Input {
     Text {
@@ -73,6 +73,7 @@ pub enum Input {
     /// Selection from (value, label).
     Select {
         #[serde(serialize_with = "crate::i18n::ser_options")]
+        #[schema(value_type = Vec<Vec<String>>)]
         options: &'static [(&'static str, &'static str)],
     },
     /// Write-only: stored encrypted and never returned again.
@@ -98,7 +99,7 @@ pub enum Input {
     },
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Field {
     pub key: &'static str,
     #[serde(serialize_with = "crate::i18n::ser")]
@@ -111,7 +112,8 @@ pub struct Field {
     pub input: Input,
     pub required: bool,
     pub default: Option<Value>,
-    /// Only visible and effective when the named field has one of the values.
+    /// Only visible and effective when the named field has one of the values: `[field, [values]]`.
+    #[schema(value_type = Option<Value>)]
     pub show_if: Option<(&'static str, &'static [&'static str])>,
     /// Multi-line input.
     pub multiline: bool,
@@ -217,7 +219,7 @@ impl Field {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct Kind {
     pub id: &'static str,
     #[serde(serialize_with = "crate::i18n::ser")]
@@ -611,7 +613,7 @@ pub fn kind(id: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.id == id)
 }
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq, utoipa::ToSchema)]
 pub struct FieldError {
     pub field: String,
     pub message: String,

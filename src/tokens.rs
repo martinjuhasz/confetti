@@ -5,13 +5,13 @@
 //! Only the hash is stored; the token itself is shown once, when it is created.
 
 use axum::{
-    Json, Router,
+    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode, header},
-    routing::{delete, get},
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     AppState, audit,
@@ -26,10 +26,10 @@ use crate::{
 const PREFIX: &str = "confetti_";
 const MAX_TOKENS: i64 = 50;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/tokens", get(list).post(create))
-        .route("/tokens/{id}", delete(revoke))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list, create))
+        .routes(routes!(revoke))
 }
 
 /// The token of a request, if it carries one.
@@ -74,7 +74,7 @@ pub async fn user_by_token(pool: &SqlitePool, token: &str) -> sqlx::Result<Optio
     }))
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct Token {
     id: i64,
     name: String,
@@ -102,28 +102,38 @@ async fn all(pool: &SqlitePool) -> sqlx::Result<Vec<Token>> {
         .collect())
 }
 
+/// The API tokens. Managing tokens needs a browser session: a token cannot list, create or revoke tokens.
+#[utoipa::path(get, path = "/tokens", tag = "Tokens", responses(
+    (status = 200, description = "The tokens, without their values", body = [Token]),
+    (status = 403, description = "Requested with a token", body = crate::error::ErrorBody)
+))]
 async fn list(_: SessionUser, State(state): State<AppState>) -> Result<Json<Vec<Token>>, ApiError> {
     Ok(Json(all(&state.db).await?))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct TokenInput {
     #[serde(default)]
     name: String,
 }
 
-#[derive(Debug, Serialize)]
-struct Created {
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct CreatedToken {
     /// The token itself. It cannot be shown again.
     token: String,
     tokens: Vec<Token>,
 }
 
+/// Creates an API token. Needs a browser session.
+#[utoipa::path(post, path = "/tokens", tag = "Tokens", request_body = TokenInput, responses(
+    (status = 201, description = "The token, shown this once", body = CreatedToken),
+    (status = 403, description = "Requested with a token", body = crate::error::ErrorBody)
+))]
 async fn create(
     SessionUser(user): SessionUser,
     State(state): State<AppState>,
     Json(input): Json<TokenInput>,
-) -> Result<(StatusCode, Json<Created>), ApiError> {
+) -> Result<(StatusCode, Json<CreatedToken>), ApiError> {
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
         return Err(ApiError::Invalid(vec![FieldError {
@@ -156,13 +166,18 @@ async fn create(
     );
     Ok((
         StatusCode::CREATED,
-        Json(Created {
+        Json(CreatedToken {
             token,
             tokens: all(&state.db).await?,
         }),
     ))
 }
 
+/// Revokes an API token at once. Needs a browser session.
+#[utoipa::path(delete, path = "/tokens/{id}", tag = "Tokens", params(("id" = i64, Path, description = "Token")), responses(
+    (status = 200, description = "The remaining tokens", body = [Token]),
+    (status = 403, description = "Requested with a token", body = crate::error::ErrorBody)
+))]
 async fn revoke(
     SessionUser(user): SessionUser,
     State(state): State<AppState>,

@@ -11,6 +11,7 @@ pub mod diff;
 pub mod error;
 pub mod i18n;
 pub mod import;
+pub mod openapi;
 pub mod payloads;
 pub mod profiles;
 pub mod render;
@@ -29,7 +30,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use serde::Serialize;
 use sqlx::SqlitePool;
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     config::Config,
@@ -60,9 +63,9 @@ impl AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    let api = Router::new()
-        .route("/meta", get(meta))
-        .route("/me", get(me))
+    let api = OpenApiRouter::new()
+        .routes(routes!(meta))
+        .routes(routes!(me))
         .merge(profiles::routes())
         .merge(delivery::api_routes())
         .merge(variants::routes())
@@ -70,13 +73,18 @@ pub fn app(state: AppState) -> Router {
         .merge(import::routes())
         .merge(tokens::routes())
         .fallback(|| async { ApiError::NotFound });
+    // Every route registered through `routes!` lands in the description; there is no second list to maintain.
+    let (api, description) = OpenApiRouter::with_openapi(openapi::base())
+        .nest("/api", api)
+        .split_for_parts();
 
     Router::new()
+        .merge(openapi::routes(description))
         .route("/healthz", get(healthz))
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))
         .route("/auth/logout", post(auth::logout))
-        .nest("/api", api)
+        .merge(api)
         .merge(delivery::public_routes())
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(state.clone(), same_origin))
@@ -89,14 +97,28 @@ async fn healthz(State(state): State<AppState>) -> Result<&'static str, ApiError
     Ok("ok")
 }
 
-/// What the interface needs before anyone is signed in.
-async fn meta() -> Json<serde_json::Value> {
-    Json(serde_json::json!({
-        "lang": i18n::lang().code(),
-        "version": env!("CARGO_PKG_VERSION"),
-    }))
+#[derive(Serialize, utoipa::ToSchema)]
+struct Meta {
+    /// Language of the instance: `en` or `de`.
+    lang: &'static str,
+    version: &'static str,
 }
 
+/// Language and version of the instance. Needs no token.
+#[utoipa::path(get, path = "/meta", tag = "General", security(()), responses(
+    (status = 200, description = "Language and version", body = Meta)
+))]
+async fn meta() -> Json<Meta> {
+    Json(Meta {
+        lang: i18n::lang().code(),
+        version: env!("CARGO_PKG_VERSION"),
+    })
+}
+
+/// The signed-in user or, for a token, the user who created it. Suits as a test of the connection.
+#[utoipa::path(get, path = "/me", tag = "General", responses(
+    (status = 200, description = "The user", body = User)
+))]
 async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
     Json(user)
 }

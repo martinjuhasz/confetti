@@ -1,22 +1,42 @@
-# API
+# Driving conf:etti from a script or an agent
 
-Everything the interface does goes through this JSON API, so a script or an agent can do the same: create
+Everything the interface does goes through a JSON API, so a script or an agent can do the same: create
 profiles, fill them, publish versions and hand out links.
+
+Every instance serves two documents, both without a token:
+
+- `/api/docs`: this guide.
+- `/api/openapi.json`: every endpoint with its parameters, request body and responses, as OpenAPI. It is
+  generated from the code of the running version, so it is the reference. This guide explains how the pieces
+  fit together and does not repeat it.
+
+## How conf:etti works
+
+- A **profile** is what a device installs: a named set of payloads.
+- A **payload** is one thing the profile sets up: a mail account, a Wi-Fi network, a certificate. Its **kind**
+  decides which fields it has.
+- You always edit the **draft** of a profile. **Publishing** turns the draft into the next **version**, which
+  never changes again. Devices only ever get a published version.
+- A **link** is how a version reaches a device: a URL, also as a QR code, that expires. It always delivers the
+  latest version, so publishing again needs no new link.
+- A **placeholder**, written `{{key}}` in a text or password field, makes one profile serve several people
+  or devices. Each **variant** holds one set of values, and each link belongs to one variant.
+
+conf:etti is not an MDM. It cannot push anything to a device and does not learn whether a profile was
+installed, only that a link was used.
 
 ## Access
 
-Create a token in the interface under **API tokens** and send it with every request:
+A person creates a token in the interface under **API tokens**. Send it with every request:
 
 ```
 Authorization: Bearer confetti_…
 ```
 
 - A token may do everything its creator may, except list, create or revoke tokens.
-- It is shown once. conf:etti stores only its hash.
-- It does not expire; revoke it in the interface when it is no longer needed.
-- Whoever has a token can create links and thereby read every stored password. Treat it like one.
-
-Requests and responses are JSON. The base path is `/api`.
+- It is shown once; conf:etti stores only its hash. It does not expire until someone revokes it.
+- `GET /api/me` answers with the user behind the token and suits as a test of the connection.
+- `GET /api/meta` needs no token and returns language and version; `GET /healthz` answers `ok`.
 
 ```bash
 export CONFETTI=https://confetti.example.org
@@ -25,7 +45,18 @@ export CONFETTI_TOKEN=…   # from your secret store, not from a file in a repos
 curl -s -H "Authorization: Bearer $CONFETTI_TOKEN" "$CONFETTI/api/me"
 ```
 
-`GET /api/meta` needs no token and returns `{"lang": "en", "version": "…"}`; `GET /healthz` answers `ok`.
+## Handling secrets
+
+- **A token is as good as every stored password.** Whoever has one can create a link or download a version
+  and read the passwords in the file. Keep it in a secret store, never in a repository, a log or a chat.
+- **A link is a secret too.** Its URL delivers the profile with passwords in clear text to anyone who opens
+  it. Hand it only to the person it is for, and prefer a short lifetime.
+- **The API never returns a stored secret.** A payload or variant lists the names of the secrets that are
+  set, never their values.
+- **Do not put real passwords on a command line** or into a file that is committed.
+- **An agent does not need to see a password at all.** A payload or a variant can be created without its
+  secrets and completed by a person in the interface. That is the recommended split: the agent builds the
+  profile, the person enters the passwords.
 
 ## Errors
 
@@ -44,17 +75,23 @@ The body is `{"error": "…", "message": "…"}`. With 422 it also carries `fiel
   "fields": [{ "field": "ssid", "message": "Required field." }] }
 ```
 
-Messages are in the language of the instance; `error` and `field` are stable.
+`error` and `field` are stable; `message` is for a person and in the language of the instance. On a 409 the
+`message` says what is in the way, for example which payload is incomplete.
 
-## Payload kinds: the field reference
+## What a payload may contain
 
-`GET /api/payload-kinds` describes every kind conf:etti has a form for: its `id`, its `group` (`accounts`,
-`network`, `certificates`, `device` or `other`), and per field the `key`, the
-input type with its options or limits, whether it is required, its default and the condition under which it
-applies (`show_if`). This is the reference for what `fields` and `secrets` of a payload may contain. Read it
-instead of guessing: it is generated from the same definitions that validate the input.
+The fields depend on the kind, so the OpenAPI document describes `fields` and `secrets` only as objects.
+Their content comes from `GET /api/payload-kinds`: per kind its `id` and, per field, the `key`, the input type
+with its options or limits, whether it is required, its default and the condition under which it applies
+(`show_if`). Read it instead of guessing: it is generated from the same definitions that validate the input.
 
-Fields of input type `secret` (and files marked secret) go into `secrets`, everything else into `fields`.
+- Fields of input type `secret`, and files marked secret, go into `secrets`; everything else into `fields`.
+- When changing a payload or a variant, a value in `secrets` sets it, `null` deletes it, and an absent key
+  keeps what is stored.
+- The kind `raw` takes any payload conf:etti has no form for: a name in `fields.name` and the XML `<dict>` of
+  the payload in `secrets.xml`.
+
+Requests that change a profile answer with the whole profile, so there is no need to read it again.
 
 ## A complete run
 
@@ -62,91 +99,56 @@ Fields of input type `secret` (and files marked secret) go into `secrets`, every
 auth=(-H "Authorization: Bearer $CONFETTI_TOKEN" -H "Content-Type: application/json")
 
 # 1. A profile. The response is the whole profile; .id is needed below.
-curl -s "${auth[@]}" -d '{"name": "Family mail"}' "$CONFETTI/api/profiles"
+curl -s "${auth[@]}" -d '{"name": "Home Wi-Fi"}' "$CONFETTI/api/profiles"
 
-# 2. A payload. Passwords go into "secrets" and are never returned.
+# 2. A payload, here without its password: a person adds it in the interface.
 curl -s "${auth[@]}" "$CONFETTI/api/profiles/1/payloads" -d '{
   "kind": "wifi",
-  "fields": { "ssid": "Example Net", "encryption": "WPA2" },
-  "secrets": { "password": "…" }
+  "fields": { "ssid": "Example Net", "encryption": "WPA2" }
 }'
 
-# 3. Publish the draft as the next version.
+# 3. Once the password is set (payloads[].secrets then lists "password"): publish the draft.
 curl -s "${auth[@]}" -d '{"note": "first version"}' "$CONFETTI/api/profiles/1/publish"
 
 # 4. A link for a device, valid for 24 hours. The URL is in the response and nowhere else.
 curl -s "${auth[@]}" -d '{"label": "Robin’s iPhone", "hours": 24}' "$CONFETTI/api/profiles/1/links"
 ```
 
-Do not put real passwords on a command line or into a file that is committed. Read them from a secret
-store, or leave them out and enter them in the interface: a payload can be created without its password and
-completed later.
+Publishing does not wait for an optional password: a Wi-Fi payload without one is published as it is. Check
+`payloads[].secrets` in the profile before publishing. Where a required value is missing, publishing answers
+409 and the `message` names the payload.
 
-## Endpoints
+## One profile for several people
 
-### Profiles
+```bash
+# 1. Define the placeholders. The list replaces the existing one.
+curl -s "${auth[@]}" -X PUT "$CONFETTI/api/profiles/2/variables" -d '{"variables": [
+  { "key": "email",    "label": "E-mail address", "secret": false },
+  { "key": "password", "label": "Password",       "secret": true }
+]}'
 
-| Method and path | Purpose |
-|---|---|
-| `GET /profiles` | All profiles, as summaries. Each names the `kinds` of its payloads and counts its variants (`variant_count`) and the links that still deliver (`link_count`) |
-| `POST /profiles` | Create. Body: `name`, optional `description`, `organization`, `consent_text`, `removal_date` (`YYYY-MM-DD`) |
-| `GET /profiles/{id}` | The profile: general settings, draft payloads, placeholders, variants, versions. Each payload lists the `placeholders` it uses, also those inside its secrets |
-| `PUT /profiles/{id}` | Change the general settings (same body as create) |
-| `DELETE /profiles/{id}` | Delete. Only while nothing has been published |
-| `POST /profiles/{id}/archive` | Archive a published profile; its links stop working |
-| `POST /profiles/{id}/duplicate` | Copy the draft, passwords included, into a new profile |
-| `POST /profiles/import` | Import a `.mobileconfig`. Body: `{"file": {"name": "…", "data": "<Base64>"}}` |
+# 2. Use them in a payload. A placeholder is ordinary text in a field; here the password field
+#    refers to the secret placeholder.
+curl -s "${auth[@]}" "$CONFETTI/api/profiles/2/payloads" -d '{
+  "kind": "caldav",
+  "fields": { "description": "Calendar", "host": "cal.example.org", "username": "{{email}}" },
+  "secrets": { "password": "{{password}}" }
+}'
 
-Responses that change a profile return the whole profile, so there is no need to read it again.
+# 3. One variant per person. The secret value can stay out; a person enters it in the interface.
+curl -s "${auth[@]}" "$CONFETTI/api/profiles/2/variants" -d '{
+  "name": "Robin", "values": { "email": "robin@example.org" }
+}'
 
-### Payloads of the draft
+# 4. Publish, then one link per complete variant. .variants[].id comes from the profile.
+curl -s "${auth[@]}" -d '{}' "$CONFETTI/api/profiles/2/publish"
+curl -s "${auth[@]}" -d '{"label": "Robin", "hours": 24, "variant_id": 1}' "$CONFETTI/api/profiles/2/links"
+```
 
-| Method and path | Purpose |
-|---|---|
-| `POST /profiles/{id}/payloads` | Add. Body: `kind`, `fields`, `secrets` |
-| `PUT /profiles/{id}/payloads/{payload_id}` | Replace `fields`. In `secrets`, a value sets it, `null` deletes it, an absent key keeps what is stored |
-| `DELETE /profiles/{id}/payloads/{payload_id}` | Remove |
-| `GET /profiles/{id}/preview` | The draft as a profile, with secrets blacked out |
-
-In a returned payload, `secrets` is the list of names that are set, never their values.
-
-The kind `raw` takes any payload conf:etti has no form for: `fields.name` and the XML `<dict>` of the payload in
-`secrets.xml`.
-
-### Versions
-
-| Method and path | Purpose |
-|---|---|
-| `POST /profiles/{id}/publish` | Turn the draft into the next version. Body: optional `note` |
-| `GET /profiles/{id}/versions/{number}/preview` | A version as a profile, secrets blacked out |
-| `GET /profiles/{id}/versions/{number}/download` | The real `.mobileconfig`, **with passwords**. `?variant={variant_id}` for a profile with placeholders |
-| `GET /profiles/{id}/diff?to={number}&from={number}` | What changed. Leave out `to` for the draft, `from` for the version before |
-
-### Placeholders and variants
-
-One profile in several forms. Write `{{key}}` into text and password fields and give every variant its values.
-
-| Method and path | Purpose |
-|---|---|
-| `PUT /profiles/{id}/variables` | Define the placeholders. Body: `{"variables": [{"key": "user", "label": "User name", "secret": false}]}` |
-| `POST /profiles/{id}/variants` | Create. Body: `name`, `values` for ordinary placeholders, `secrets` for secret ones |
-| `PUT /profiles/{id}/variants/{variant_id}` | Change, with the same rules for `secrets` as for payloads |
-| `DELETE /profiles/{id}/variants/{variant_id}` | Remove, together with its links |
-
-Values are not part of a version: a changed value takes effect with the next download.
-
-### Links
-
-| Method and path | Purpose |
-|---|---|
-| `GET /profiles/{id}/links` | The links with their state and use, without their URLs |
-| `POST /profiles/{id}/links` | Create. Body: `label`, `hours` (1, 24, 168 or 720), optional `single_use`, and `variant_id` if the profile has placeholders |
-| `DELETE /profiles/{id}/links/{link_id}` | Revoke |
-
-Creating returns `url` (the install page for the device) and `qr_svg`. conf:etti stores only the hash of the
-token in the URL, so keep the URL if you need it again; otherwise create a new link.
-
-A link always delivers the latest published version. Publishing again does not require a new link.
+- A payload must not use a placeholder that is not defined; publishing answers 409 otherwise.
+- `variants[].complete` in the profile says whether a variant has a value for every placeholder. A link can
+  only be created for a complete variant; otherwise creating answers 409 and names the missing value.
+- Values are not part of a version: a changed value takes effect with the next download, without publishing.
 
 ## Audit trail
 

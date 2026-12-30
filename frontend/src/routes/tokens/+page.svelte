@@ -16,6 +16,8 @@
 	// The token is known only right after creating it.
 	let fresh = $state<{ name: string; token: string } | null>(null);
 	let copied = $state(false);
+	// The instance serves the guide and the description of its API itself.
+	const guide = `${location.origin}/api/docs`;
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
@@ -77,6 +79,7 @@
 				<button class="primary" disabled={busy || name.trim() === ''}>{t('Create token')}</button>
 			</form>
 			{#if error}<p class="field-error" role="alert">{error}</p>{/if}
+			<p class="help">{t('Guide for scripts and agents:')} <a href={guide}>{guide}</a></p>
 		</section>
 
 		{#if fresh}
@@ -88,6 +91,7 @@
 					<button type="button" class="copy" onclick={copy}>{copied ? t('Copied') : t('Copy')}</button>
 				</div>
 				<p class="how">{t('Send it with every request as the header:')} <code>Authorization: Bearer …</code></p>
+				<p class="how">{t('Give your script or agent the token and this address. Everything else is described there:')} <a href={guide}>{guide}</a></p>
 			</section>
 		{/if}
 
@@ -183,7 +187,12 @@
 		font-size: 14px;
 		color: #d9d9e3;
 	}
-	.how code {
+	.how code,
+	.how a {
 		color: #fff;
+	}
+	.how a,
+	.help a {
+		overflow-wrap: anywhere;
 	}
 </style>

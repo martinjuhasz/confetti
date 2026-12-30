@@ -54,7 +54,8 @@ That is the point: no Apple Business account, no push certificate, no supervisio
   opens an install page that walks through the steps on the device.
 - **Secrets at rest.** Passwords, private keys and the finished file of every version are encrypted with
   XChaCha20-Poly1305. The API never returns them; they exist in clear text only inside the downloaded profile.
-- **API with tokens**, so that a script or an agent can set up and maintain profiles. See [docs/API.md](docs/API.md).
+- **API with tokens**, so that a script or an agent can set up and maintain profiles. The instance serves
+  its own guide and an OpenAPI description; see [Automation](#automation).
 - **Audit trail in the log:** one line per change, publication, link and download, without passwords and
   without link tokens.
 - **English and German** interface.
@@ -141,11 +142,16 @@ reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is
 
 ## Automation
 
-Everything the interface does is available through a JSON API. Create a token under “API tokens”, hand it to
-your script or agent, and point it at [docs/API.md](docs/API.md): it lists the endpoints, shows a complete run
-from an empty profile to a link, and explains how to read the field reference from `/api/payload-kinds`.
+Everything the interface does is available through a JSON API. Create a token under “API tokens” and hand it to
+your script or agent together with the address of the guide, which every instance serves itself:
+
+- `/api/docs`: how conf:etti works, how to handle tokens and passwords, and two complete runs from an empty
+  profile to a link. The same text is in [docs/API.md](docs/API.md).
+- `/api/openapi.json`: every endpoint with its parameters and responses, generated from the code of the running
+  version.
 
 ```bash
+curl -s https://confetti.example.org/api/docs
 curl -s -H "Authorization: Bearer $CONFETTI_TOKEN" https://confetti.example.org/api/profiles
 ```
 
@@ -192,6 +198,7 @@ cargo clippy --all-targets -- -D warnings
 | `src/variants.rs`, `src/diff.rs`, `src/import.rs` | Variants, version comparison, import. |
 | `src/delivery.rs` | Links and the install page. |
 | `src/auth.rs`, `src/session.rs`, `src/users.rs`, `src/tokens.rs` | OpenID Connect sign-in, sessions and API tokens. |
+| `src/openapi.rs` | The guide (`docs/API.md`) and the API description generated from the handlers. |
 | `src/crypto.rs` | Encryption of secrets with the master key. |
 | `src/i18n.rs`, `src/i18n/` | Translation helper and the German texts of the backend. |
 | `frontend/` | SvelteKit single-page app; German texts in `frontend/src/lib/de.ts`. |
@@ -211,7 +218,7 @@ Write user-facing text in English and pass it through `t("…")` (or `tf("… {n
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md); coding agents start with [AGENTS.md](AGENTS.md). Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 

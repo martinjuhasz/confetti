@@ -217,3 +217,87 @@ async fn meta_is_public_and_names_language_and_version() {
     assert_eq!(json["lang"], "en");
     assert!(!json["version"].as_str().unwrap().is_empty());
 }
+
+/// A script or an agent gets the guide and the description of every endpoint from the instance itself.
+#[tokio::test]
+async fn the_instance_describes_its_api() {
+    let (app, _) = setup().await;
+    let (status, headers, guide) = send(&app, get("/api/docs", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/markdown")
+    );
+    assert!(guide.contains("/api/openapi.json"));
+
+    let (status, _, body) = send(&app, get("/api/openapi.json", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    let spec: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(spec["info"]["version"], env!("CARGO_PKG_VERSION"));
+    let paths = spec["paths"].as_object().unwrap();
+    let operations: Vec<(&str, &str, &serde_json::Value)> = paths
+        .iter()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .unwrap()
+                .iter()
+                .map(move |(method, op)| (method.as_str(), path.as_str(), op))
+        })
+        .collect();
+    assert_eq!(operations.len(), 29, "{:?}", paths.keys());
+
+    for (method, path, op) in &operations {
+        let what = format!("{method} {path}");
+        assert!(
+            op["summary"].as_str().is_some_and(|s| !s.is_empty()),
+            "{what}"
+        );
+        let responses = op["responses"].as_object().unwrap();
+        assert_eq!(
+            responses.contains_key("401"),
+            *path != "/api/meta",
+            "{what}"
+        );
+        assert_eq!(responses.contains_key("404"), path.contains('{'), "{what}");
+        assert_eq!(
+            responses.contains_key("422"),
+            op.get("requestBody").is_some(),
+            "{what}"
+        );
+        // A path parameter the description forgot would be a hole an agent falls into.
+        let declared = op["parameters"]
+            .as_array()
+            .map_or(0, |p| p.iter().filter(|p| p["in"] == "path").count());
+        assert_eq!(declared, path.matches('{').count(), "{what}");
+    }
+
+    // Every reference points at a schema that exists.
+    let schemas = spec["components"]["schemas"].as_object().unwrap();
+    for reference in body.split("\"#/components/schemas/").skip(1) {
+        let name = reference.split('"').next().unwrap();
+        assert!(schemas.contains_key(name), "{name}");
+    }
+    assert!(schemas["ProfileDetail"].to_string().contains("payloads"));
+
+    // The guide is written by hand: it must not name an endpoint that does not exist.
+    for mention in guide.split('`').filter(|m| {
+        ["GET /", "POST /", "PUT /", "DELETE /"]
+            .iter()
+            .any(|p| m.starts_with(p))
+    }) {
+        let (method, path) = mention.split_once(' ').unwrap();
+        let path = path.split('?').next().unwrap();
+        if path == "/healthz" {
+            continue;
+        }
+        assert!(
+            paths
+                .get(path)
+                .is_some_and(|item| item.get(method.to_lowercase()).is_some())
+                || matches!(path, "/api/docs" | "/api/openapi.json"),
+            "the guide mentions {mention}"
+        );
+    }
+}

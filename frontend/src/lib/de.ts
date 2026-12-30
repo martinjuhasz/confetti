@@ -128,6 +128,9 @@ export const de: Record<string, string> = {
 	'Create token': 'Token anlegen',
 	'The new token': 'Das neue Token',
 	'Copy': 'Kopieren',
+	'Give your script or agent the token and this address. Everything else is described there:':
+		'Gib deinem Skript oder Agenten das Token und diese Adresse. Alles Weitere steht dort:',
+	'Guide for scripts and agents:': 'Anleitung für Skripte und Agenten:',
 	'Send it with every request as the header:': 'Sende es mit jeder Anfrage als Header:',
 	'No tokens yet.': 'Noch keine Tokens.',
 	'Created': 'Angelegt',
