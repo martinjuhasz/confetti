@@ -320,6 +320,11 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Display name", "Angezeigter Name"),
     ("Security", "Sicherheit"),
     ("Connect automatically", "Automatisch verbinden"),
+    ("Except in these Wi-Fi networks", "Außer in diesen WLANs"),
+    (
+        "One SSID per line. The connection stays off in these networks, for example at home.",
+        "Ein WLAN-Name (SSID) pro Zeile. In diesen Netzen bleibt die Verbindung aus, zum Beispiel zu Hause.",
+    ),
     ("Automatic", "Automatisch"),
     ("Protocol", "Verfahren"),
     ("Sign-in", "Anmeldung"),

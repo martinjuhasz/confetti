@@ -14,6 +14,16 @@ fn on_demand() -> Field {
     Field::bool("on_demand", "Connect automatically", false).help(ON_DEMAND_HELP)
 }
 
+fn on_demand_exclude_ssids() -> Field {
+    Field::list(
+        "on_demand_exclude_ssids",
+        "Except in these Wi-Fi networks",
+        Format::Plain,
+    )
+    .help("One SSID per line. The connection stays off in these networks, for example at home.")
+    .show_if("on_demand", &["true"])
+}
+
 fn restriction(key: &'static str, label: &'static str) -> Field {
     Field::bool(key, label, true).plist(key)
 }
@@ -278,6 +288,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .help("Common name of the issuer. Needed when the server presents a certificate the device does not trust anyway.")
                     .group("Connection"),
                 on_demand(),
+                on_demand_exclude_ssids(),
                 Field::flag("all_traffic", "Send all traffic through the VPN", false)
                     .plist("IKEv2.IncludeAllNetworks"),
                 Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
@@ -392,6 +403,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .multiline()
                     .help("Contents of the .conf file (wg-quick), with [Interface] and [Peer]. Contains the private key and is stored encrypted."),
                 on_demand(),
+                on_demand_exclude_ssids(),
             ],
         },
         Kind {

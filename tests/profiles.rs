@@ -725,7 +725,7 @@ fn golden_more_kinds() {
             payload(
                 13,
                 "wireguard",
-                json!({ "name": "Home", "server": "wg.example.org:51820", "on_demand": true }),
+                json!({ "name": "Home", "server": "wg.example.org:51820", "on_demand": true, "on_demand_exclude_ssids": ["Home Wi-Fi"] }),
                 &["config"],
             ),
             payload(

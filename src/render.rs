@@ -265,13 +265,32 @@ fn render_payload(
                 insert_path(&mut dict, "IKEv2.ExtendedAuthEnabled", 1.into());
             }
             if fields.get("on_demand") == Some(&Value::Bool(true)) {
+                let mut rules = Vec::new();
+                if let Some(ssids) = fields
+                    .get("on_demand_exclude_ssids")
+                    .and_then(Value::as_array)
+                {
+                    let list: Vec<Plist> = ssids
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| Plist::String(s.into()))
+                        .collect();
+                    if !list.is_empty() {
+                        let mut exclude = Dictionary::new();
+                        exclude.insert("Action".into(), "Disconnect".into());
+                        exclude.insert("InterfaceTypeMatch".into(), "WiFi".into());
+                        exclude.insert("SSIDMatch".into(), Plist::Array(list));
+                        rules.push(Plist::Dictionary(exclude));
+                    }
+                }
                 let mut rule = Dictionary::new();
                 rule.insert("Action".into(), "Connect".into());
+                rules.push(Plist::Dictionary(rule));
                 insert_path(&mut dict, &format!("{section}.OnDemandEnabled"), 1.into());
                 insert_path(
                     &mut dict,
                     &format!("{section}.OnDemandRules"),
-                    Plist::Array(vec![Plist::Dictionary(rule)]),
+                    Plist::Array(rules),
                 );
             }
         }

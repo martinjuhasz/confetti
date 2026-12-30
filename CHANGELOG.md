@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- WireGuard and IKEv2 VPN payloads can now exclude Wi-Fi networks (SSIDs) from automatic connection
+  (`on_demand_exclude_ssids`), writing an Apple `OnDemandRules` `Disconnect` rule with `InterfaceTypeMatch: WiFi`
+  and `SSIDMatch` ahead of the `Connect` rule.
+
 ## 0.9.0
 
 - Every instance describes its own API. `/api/openapi.json` lists every endpoint with its parameters, request

@@ -242,6 +242,23 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
             .and_then(Plist::as_signed_integer)
             == Some(1);
         fields.insert("on_demand".into(), json!(on));
+        if on
+            && let Some(rules) =
+                get(dict, &format!("{section}.OnDemandRules")).and_then(Plist::as_array)
+            && let Some(first) = rules.first().and_then(Plist::as_dictionary)
+            && first.get("Action").and_then(Plist::as_string) == Some("Disconnect")
+            && first.get("InterfaceTypeMatch").and_then(Plist::as_string) == Some("WiFi")
+            && let Some(ssids) = first.get("SSIDMatch").and_then(Plist::as_array)
+        {
+            let list: Vec<Value> = ssids
+                .iter()
+                .filter_map(Plist::as_string)
+                .map(|s| json!(s))
+                .collect();
+            if !list.is_empty() {
+                fields.insert("on_demand_exclude_ssids".into(), Value::Array(list));
+            }
+        }
     }
     (fields, secrets)
 }
