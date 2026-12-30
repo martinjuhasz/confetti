@@ -16,6 +16,11 @@ replaces the old one.
 It is one container: a Rust service with an embedded Svelte interface, SQLite for storage, and the OpenID
 Connect provider you already run (Pocket ID, Authentik, Keycloak, …) for sign-in.
 
+![The overview: one card per profile, coloured by what it mainly contains](docs/screenshots/overview.jpg)
+
+conf:etti is free software under the [AGPL-3.0](LICENSE). It is a young project, built and tested for iOS and
+iPadOS; the [changelog](CHANGELOG.md) says what changed and the [roadmap](ROADMAP.md) what is still missing.
+
 ## What it is for
 
 - **A new phone.** One profile per person with mail, CalDAV, CardDAV and the home Wi-Fi instead of four account
@@ -58,7 +63,25 @@ That is the point: no Apple Business account, no push certificate, no supervisio
   its own guide and an OpenAPI description; see [Automation](#automation).
 - **Audit trail in the log:** one line per change, publication, link and download, without passwords and
   without link tokens.
-- **English and German** interface.
+- **English and German** interface, light and dark.
+
+## Screenshots
+
+A profile is worked on in three steps. First the payloads, with placeholders for whatever differs per person:
+
+![Payloads of a profile and its placeholders](docs/screenshots/payloads.jpg)
+
+Then one variant per person or device, with a value for every placeholder:
+
+![Variants as a table, one row per person](docs/screenshots/variants.jpg)
+
+Publishing shows what is different before it happens:
+
+![Publishing the next version, with the changes since the last one](docs/screenshots/publish.jpg)
+
+A link opens the install page on the device:
+
+<img src="docs/screenshots/install.jpg" width="300" alt="The install page on an iPhone, with the steps to install the profile">
 
 ## How it works
 
@@ -68,7 +91,7 @@ You (browser) ──OIDC──▶ conf:etti ──▶ SQLite (profiles, versions
 iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 ```
 
-1. Sign in through your OpenID Connect provider. Only members of one group get in.
+1. Sign in through your OpenID Connect provider. If you name a group, only its members get in.
 2. Create a profile, add payloads, publish a version.
 3. Create a link, scan the QR code with the device, open it in Safari and install the profile in Settings.
 4. Later: change the draft, publish again, install again through the same link.
@@ -85,12 +108,17 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 
 ## Quick start
 
-You need an OpenID Connect provider with a client for conf:etti and, unless everybody at that provider may sign in, a group whose members may. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
+You need Docker and an OpenID Connect provider with a client for conf:etti and, unless everybody at that provider
+may sign in, a group whose members may. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
+
+There is no published image yet; the image is built from the source. Clone this repository, put the following
+into a `compose.yaml` next to the `Dockerfile` and start it with `docker compose up -d --build`. The secrets
+come from the environment or from a `.env` file next to it, which Git ignores.
 
 ```yaml
 services:
   confetti:
-    build: .            # or an image you built with `docker build -t confetti .`
+    build: .
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["./data:/data"]
@@ -222,5 +250,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md); coding agents start with [AGENTS.md](AGE
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE). If you run a modified conf:etti as a service for others, you have
-to offer them its source.
+[GNU Affero General Public License v3.0](LICENSE) only. You may use, change and pass on conf:etti; if you run a
+modified conf:etti as a service for others, you have to offer them its source.
+
+conf:etti is not affiliated with Apple. iPhone, iPad and iOS are trademarks of their owners.

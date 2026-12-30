@@ -6,3 +6,4 @@ frontend/.svelte-kit
 .git
 .env
 .env.*
+docs/screenshots
