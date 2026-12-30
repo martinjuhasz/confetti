@@ -5,6 +5,7 @@
 - A web clip can take its icon from its website: “Fetch icon from URL” looks for touch icons, the web app manifest
   and favicons, and turns PNG, ICO, JPEG, WebP or GIF into a square PNG of at most 180 × 180 pixels. The form shows
   the icon and the host it came from before anything is saved. SVG icons are not supported.
+- conf:etti has a touch icon of its own, for the Home Screen and for a web clip that points to it.
 - The service itself makes these requests, also to addresses in its local network and without checking
   certificates, so that services with a private CA work. No credentials are sent.
 - API: `POST /api/web-clip-icon` does the same for scripts; a field of a payload kind names in `fetch_from` where
