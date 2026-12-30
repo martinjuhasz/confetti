@@ -4,7 +4,7 @@
 	import { api, send, type KindSpec, type Payload, type PayloadBody } from '#lib';
 	import PayloadForm from '#lib/PayloadForm.svelte';
 	import PlaceholdersCard from '#lib/PlaceholdersCard.svelte';
-	import { groupColour, groupOf, groups } from '#lib/groups.js';
+	import { groupOf, groups } from '#lib/groups.js';
 	import { t } from '#lib/i18n.js';
 	import Icon from '#lib/ui/Icon.svelte';
 	import Tile from '#lib/ui/Tile.svelte';
@@ -106,7 +106,7 @@
 				{const kind = $derived(kindOf(payload.kind))}
 				{const summary = $derived(kind ? payload.fields[kind.summary] : undefined)}
 				{const expanded = $derived(open === payload.id)}
-				<li style:background={groupColour(groupOf(kind))}>
+				<li data-group={groupOf(kind)}>
 					<button type="button" class="toggle" aria-expanded={expanded} onclick={() => toggle(payload.id)} disabled={!kind}>
 						<Tile icon={groupOf(kind)} size={42} />
 						<span class="what">
@@ -136,7 +136,7 @@
 				</li>
 			{/each}
 			{#if adding}
-				<li class="new" style:background={groupColour(groupOf(adding))}>
+				<li class="new" data-group={groupOf(adding)}>
 					<div class="toggle">
 						<Tile icon={groupOf(adding)} size={42} />
 						<span class="what"><span class="kind">{adding.label}</span></span>
@@ -158,7 +158,7 @@
 			</header>
 			<div class="picker">
 				{#each picker as block (block.group)}
-					<section style:background={groupColour(block.group)}>
+					<section data-group={block.group}>
 						<h3><Tile icon={block.group} size={32} />{block.kinds[0].category}</h3>
 						<div class="kinds">
 							{#each block.kinds as kind (kind.id)}
@@ -206,7 +206,7 @@
 	}
 	.empty {
 		padding: 22px;
-		border: 2px dashed #b9b9c8;
+		border: 2px dashed var(--dash);
 		border-radius: 20px;
 		color: var(--muted);
 	}
@@ -307,6 +307,7 @@
 		min-height: 48px;
 		padding: 8px 14px;
 		border: 0;
+		background: var(--chip, var(--surface));
 		font-size: 14px;
 		font-weight: 500;
 		line-height: 1.25;

@@ -3,7 +3,7 @@
 	import { api, formatTime, send, type Diff } from '#lib';
 	import DiffDetails from '#lib/DiffDetails.svelte';
 	import LinksCard from '#lib/LinksCard.svelte';
-	import { groupColour, groupOf } from '#lib/groups.js';
+	import { groupOf } from '#lib/groups.js';
 	import { t } from '#lib/i18n.js';
 	import Icon from '#lib/ui/Icon.svelte';
 	import Tile from '#lib/ui/Tile.svelte';
@@ -15,7 +15,7 @@
 	const base = $derived(`/profiles/${profile.id}`);
 	const root = $derived(`/profile/${profile.id}`);
 	const kindOf = (id: string | undefined) => data.kinds.find((k) => k.id === id);
-	const colour = $derived(groupColour(groupOf(kindOf(profile.payloads[0]?.kind))));
+	const group = $derived(groupOf(kindOf(profile.payloads[0]?.kind)));
 
 	const latest = $derived(profile.latest_version);
 	const nextVersion = $derived((latest ?? 0) + 1);
@@ -132,7 +132,7 @@
 	<div class="main stack">
 		{#if failure}<p class="alert" role="alert">{failure}</p>{/if}
 
-		<section class="publish" style:background={colour}>
+		<section class="publish" data-group={group}>
 			{#if profile.payload_count === 0}
 				<h2>{t('Nothing to publish yet')}</h2>
 				<p>{t('Add at least one payload first.')}</p>
@@ -152,7 +152,7 @@
 						<ul class="changes">
 							{#each pending.changes as change (change.title + change.change)}
 								<li>
-									<Tile icon={iconOf(change.title)} size={32} background={colour} />
+									<Tile icon={iconOf(change.title)} size={32} background="var(--tone)" />
 									<span class="what">{change.title}</span>
 									{#if change.change === 'changed'}
 										<span class="pill warn">{t('changed: {fields}', { fields: change.lines.map((l) => l.label).join(', ') })}</span>

@@ -167,29 +167,30 @@
 		gap: 14px;
 		padding: 24px;
 		border-radius: 20px;
-		background: var(--ink);
-		color: #fff;
+		background: var(--panel);
+		color: var(--on-panel);
 	}
 	.fresh input {
-		border-color: #fff;
-		background: #fff;
+		border-color: var(--panel-field-line);
+		background: var(--panel-field);
 		font-family: var(--mono);
 		font-size: 14px;
 	}
 	.fresh .copy {
 		background: var(--g-network);
 		border-color: var(--g-network);
+		color: var(--on-pastel);
 	}
 	.fresh :global(:focus-visible) {
-		outline-color: #fff;
+		outline-color: var(--on-panel);
 	}
 	.how {
 		font-size: 14px;
-		color: #d9d9e3;
+		color: var(--on-panel-muted);
 	}
 	.how code,
 	.how a {
-		color: #fff;
+		color: var(--on-panel);
 	}
 	.how a,
 	.help a {

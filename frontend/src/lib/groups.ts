@@ -12,7 +12,7 @@ const known = new Set<string>(groups);
 export const groupOf = (kind: Pick<KindSpec, 'group'> | undefined): Group =>
 	kind && known.has(kind.group) ? (kind.group as Group) : 'other';
 
-/** The light tone that fills a card of this group. */
+/** The light tone of this group, for a small piece. A whole card takes `data-group` instead, see app.css. */
 export const groupColour = (group: Group) => `var(--g-${group})`;
 
 /** Strong tones for small pieces that are not tied to a group, handed out in turn. */

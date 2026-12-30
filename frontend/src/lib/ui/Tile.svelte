@@ -11,7 +11,7 @@
 		background?: string;
 		colour?: string;
 	}
-	let { icon, size = 40, tilt = -6, background = 'var(--surface)', colour = 'var(--ink)' }: Props = $props();
+	let { icon, size = 40, tilt = -6, background = 'var(--tile, var(--surface))', colour = 'var(--on-tile, var(--ink))' }: Props = $props();
 </script>
 
 <span

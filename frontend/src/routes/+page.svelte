@@ -61,7 +61,7 @@
 		return {
 			open,
 			next,
-			colour: groupColour(groupOf(kinds[0])),
+			group: groupOf(kinds[0]),
 			tiles: kinds.slice(0, 5).map((k) => groupOf(k)),
 			more: Math.max(0, kinds.length - 5),
 			// Each kind once: three mail accounts read as “Mail account”.
@@ -180,7 +180,7 @@
 	{#each shown as profile (profile.id)}
 		{const view = $derived(card(profile))}
 		{const status = $derived(profileStatus(profile))}
-		<article style:background={view.colour}>
+		<article data-group={view.group}>
 			<div class="head">
 				<span class="tiles">
 					{#each view.tiles as icon, i (i)}<Tile {icon} tilt={tilts[i % tilts.length]} />{/each}
@@ -258,7 +258,7 @@
 	.filter[aria-pressed='true'] {
 		background: var(--ink);
 		border-color: var(--ink);
-		color: #fff;
+		color: var(--on-ink);
 	}
 	.legend {
 		gap: 6px;
@@ -272,6 +272,7 @@
 		min-height: 28px;
 		padding: 0 12px;
 		border-radius: 999px;
+		color: var(--on-pastel);
 		font-size: 13px;
 		font-weight: 600;
 	}
@@ -348,14 +349,14 @@
 		padding: 0 14px;
 		border-radius: 10px;
 		background: var(--ink);
-		color: #fff;
+		color: var(--on-ink);
 		font-size: 14px;
 		font-weight: 600;
 		text-decoration: none;
 	}
 	.next:hover {
-		background: #2d2d40;
-		color: #fff;
+		background: var(--ink-hover);
+		color: var(--on-ink);
 	}
 	.open {
 		margin-left: auto;
@@ -367,7 +368,7 @@
 	.new {
 		flex-direction: column;
 		gap: 12px;
-		border: 2px dashed #b9b9c8;
+		border: 2px dashed var(--dash);
 		background: none;
 		text-align: center;
 		font-weight: 400;
@@ -385,7 +386,7 @@
 		height: 48px;
 		border-radius: 14px;
 		background: var(--ink);
-		color: #fff;
+		color: var(--on-ink);
 	}
 	.title {
 		font-family: var(--display);

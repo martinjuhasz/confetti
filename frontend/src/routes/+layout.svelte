@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { t } from '#lib/i18n.js';
 	import Logo from '#lib/ui/Logo.svelte';
+	import ThemeSwitch from '#lib/ui/ThemeSwitch.svelte';
 	import Tile from '#lib/ui/Tile.svelte';
 	import { accents, tilts } from '#lib/groups.js';
 	import type { IconName } from '#lib/groups.js';
@@ -55,6 +56,7 @@
 		</nav>
 		<div class="who">
 			<span>{t('Signed in as {name}', { name: data.user.name })}</span>
+			<ThemeSwitch />
 			<button type="button" class="small" onclick={logout} disabled={loggingOut}>{t('Sign out')}</button>
 		</div>
 	</header>
@@ -64,7 +66,7 @@
 		<main>
 			<span class="tiles">
 				{#each loginTiles as icon, i (icon)}
-					<Tile {icon} size={52} tilt={[-8, 6, -4, 9, -6][i]} background={accents[i]} colour={i === 4 ? 'var(--ink)' : '#fff'} />
+					<Tile {icon} size={52} tilt={[-8, 6, -4, 9, -6][i]} background={accents[i]} colour={i === 4 ? 'var(--on-pastel)' : '#fff'} />
 				{/each}
 			</span>
 			<h1 aria-label="conf:etti"><Logo size={56} /></h1>
@@ -109,7 +111,7 @@
 		color: var(--ink);
 	}
 	nav a[aria-current='page'] {
-		background: #f1f1f6;
+		background: var(--fill);
 		color: var(--ink);
 		font-weight: 600;
 	}

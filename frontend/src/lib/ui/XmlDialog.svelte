@@ -30,6 +30,7 @@
 		padding: 24px;
 		border: 0;
 		border-radius: 20px;
+		background: var(--surface);
 		color: var(--ink);
 	}
 	dialog[open] {

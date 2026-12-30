@@ -236,8 +236,8 @@
 		gap: 20px;
 		padding: 20px;
 		border-radius: 16px;
-		background: var(--ink);
-		color: #fff;
+		background: var(--panel);
+		color: var(--on-panel);
 	}
 	.created > div {
 		flex: 1 1 260px;
@@ -251,32 +251,33 @@
 	}
 	.created p {
 		font-size: 14px;
-		color: #d9d9e3;
+		color: var(--on-panel-muted);
 	}
 	.created img {
 		background: #fff;
 		border-radius: 12px;
 	}
 	.created input {
-		background: #fff;
-		border-color: #fff;
+		background: var(--panel-field);
+		border-color: var(--panel-field-line);
 		font-family: var(--mono);
 		font-size: 13px;
 	}
 	.copy {
 		background: var(--g-network);
 		border-color: var(--g-network);
+		color: var(--on-pastel);
 	}
 	.hide {
 		background: transparent;
-		border-color: #6b6b80;
-		color: #fff;
+		border-color: var(--panel-line);
+		color: var(--on-panel);
 	}
 	.hide:hover:not(:disabled) {
-		border-color: #fff;
-		color: #fff;
+		border-color: var(--on-panel);
+		color: var(--on-panel);
 	}
 	.created :global(:focus-visible) {
-		outline-color: #fff;
+		outline-color: var(--on-panel);
 	}
 </style>

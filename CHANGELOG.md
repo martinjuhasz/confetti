@@ -9,6 +9,9 @@
 - The page “API tokens” shows the address of the guide, also next to a token that was just created.
 - `docs/API.md` is now that guide and no longer lists the endpoints by hand. Its two runs are covered by a test.
 - `AGENTS.md` for coding agents that work on the code.
+- A dark scheme. The interface follows the system setting, and a button in the header switches between system,
+  light and dark; the choice stays in the browser. In dark the page turns near black, and a card takes a deep
+  tone of its group while tiles and the legend keep the light ones.
 - The image needs `docs/` at build time. If you build with a Dockerfile of your own, copy it next to `src/`.
 
 ## 0.8.0

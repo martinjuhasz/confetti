@@ -45,16 +45,32 @@
 }
 
 :root {
-	color-scheme: light;
-	--ground: #f7f7fb;
-	--surface: #ffffff;
-	--ink: #1b1b28;
-	--muted: #5f6072;
-	--line: #e4e4ec;
-	--line-strong: #cfcfda;
-	--line-soft: #eeeef3;
-	--head: #fafafd;
-	--link: #4a3ab5;
+	/* Every colour is a pair: light, dark. The scheme follows the system unless `data-theme` on the root picks one
+	   (see ThemeSwitch.svelte). Dark turns the page near black; a whole card takes the deep tone of its group and
+	   the light tones stay for small pieces. */
+	color-scheme: light dark;
+	--ground: light-dark(#f7f7fb, #101017);
+	--surface: light-dark(#ffffff, #191922);
+	--ink: light-dark(#1b1b28, #eeeef5);
+	--muted: light-dark(#5f6072, #a4a5ba);
+	--line: light-dark(#e4e4ec, #2e2e3d);
+	--line-strong: light-dark(#cfcfda, #45455a);
+	--line-soft: light-dark(#eeeef3, #262633);
+	--head: light-dark(#fafafd, #1e1e29);
+	--link: light-dark(#4a3ab5, #b0a4ff);
+	/* A quiet fill, a dashed outline, and what is written on a piece filled with ink or with a light tone. */
+	--fill: light-dark(#f1f1f6, #262633);
+	--dash: light-dark(#b9b9c8, #55556b);
+	--on-ink: light-dark(#fff, #101017);
+	--ink-hover: light-dark(#2d2d40, #fff);
+	--on-pastel: #1b1b28;
+	/* The block that shows a secret once: it stands out against the page in either scheme. */
+	--panel: light-dark(#1b1b28, #232330);
+	--on-panel: light-dark(#fff, #eeeef5);
+	--on-panel-muted: light-dark(#d9d9e3, #c4c5d6);
+	--panel-field: light-dark(#fff, #101017);
+	--panel-field-line: light-dark(#fff, #45455a);
+	--panel-line: light-dark(#6b6b80, #55556b);
 
 	/* The confetti: strong tones for small pieces, light ones for whole cards. */
 	--pink: #e93d82;
@@ -67,17 +83,23 @@
 	--g-certificates: #9db1ff;
 	--g-device: #c9b0f7;
 	--g-other: #ffcf5c;
+	/* Deep tones: what a whole card takes in the dark scheme. */
+	--deep-accounts: #3d1a2b;
+	--deep-network: #0f3a35;
+	--deep-certificates: #1c2a5c;
+	--deep-device: #32234f;
+	--deep-other: #45330b;
 
-	--ok: #18794e;
-	--ok-bg: #e6f4ec;
-	--warn: #8a5200;
-	--warn-bg: #fff1d6;
-	--warn-line: #c77700;
-	--danger: #b3261e;
-	--danger-ink: #8c1d18;
-	--danger-bg: #fdecea;
-	--ph: #3b2a9e;
-	--ph-bg: #efeaff;
+	--ok: light-dark(#18794e, #5fd6a3);
+	--ok-bg: light-dark(#e6f4ec, #12301f);
+	--warn: light-dark(#8a5200, #f5b84a);
+	--warn-bg: light-dark(#fff1d6, #3a2a08);
+	--warn-line: light-dark(#c77700, #d99a2b);
+	--danger: light-dark(#b3261e, #ff8a80);
+	--danger-ink: light-dark(#8c1d18, #ffb4ab);
+	--danger-bg: light-dark(#fdecea, #3d1614);
+	--ph: light-dark(#3b2a9e, #c3b8ff);
+	--ph-bg: light-dark(#efeaff, #2a2454);
 
 	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--display: 'Space Grotesk Variable', 'Inter Variable', system-ui, sans-serif;
@@ -85,6 +107,12 @@
 
 	font-family: var(--font);
 	line-height: 1.45;
+}
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+:root[data-theme='dark'] {
+	color-scheme: dark;
 }
 body {
 	margin: 0;
@@ -158,12 +186,13 @@ button.primary,
 .btn.primary {
 	background: var(--ink);
 	border-color: var(--ink);
-	color: #fff;
+	color: var(--on-ink);
 }
 button.primary:hover:not(:disabled),
 .btn.primary:hover {
-	background: #2d2d40;
-	color: #fff;
+	background: var(--ink-hover);
+	border-color: var(--ink-hover);
+	color: var(--on-ink);
 }
 button.small,
 .btn.small {
@@ -300,7 +329,7 @@ label.check {
 .note {
 	padding: 16px 20px;
 	border-radius: 16px;
-	background: var(--g-other);
+	background: light-dark(var(--g-other), var(--deep-other));
 	font-weight: 500;
 }
 
@@ -309,6 +338,34 @@ label.check {
 	flex-wrap: wrap;
 	gap: 10px;
 	align-items: center;
+}
+/* A whole card in the colour of its group: `data-group` names the group. A tile or pill on it reads `--tile`,
+   `--on-tile` and `--chip`: white pieces on a light card, light-toned and cut-out ones on a deep card. */
+[data-group] {
+	background: light-dark(var(--tone), var(--deep));
+	--tile: light-dark(var(--surface), var(--tone));
+	--on-tile: light-dark(var(--ink), var(--on-pastel));
+	--chip: light-dark(var(--surface), var(--ground));
+}
+[data-group='accounts'] {
+	--tone: var(--g-accounts);
+	--deep: var(--deep-accounts);
+}
+[data-group='network'] {
+	--tone: var(--g-network);
+	--deep: var(--deep-network);
+}
+[data-group='certificates'] {
+	--tone: var(--g-certificates);
+	--deep: var(--deep-certificates);
+}
+[data-group='device'] {
+	--tone: var(--g-device);
+	--deep: var(--deep-device);
+}
+[data-group='other'] {
+	--tone: var(--g-other);
+	--deep: var(--deep-other);
 }
 .stack {
 	display: flex;
@@ -374,9 +431,9 @@ label.check {
 	background: var(--warn-bg);
 	color: var(--warn);
 }
-/* On a coloured card the pill is white and only the text carries the tone. */
+/* On a coloured card the pill is white (dark: cut out of the card) and only the text carries the tone. */
 .pill.on-colour {
-	background: var(--surface);
+	background: var(--chip, var(--surface));
 	color: var(--ink);
 }
 .pill.on-colour.ok {
@@ -465,3 +522,4 @@ pre.xml {
 			background-color 0.12s;
 	}
 }
+
