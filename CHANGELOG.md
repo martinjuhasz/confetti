@@ -27,6 +27,7 @@
 - A web clip without the browser bar can open links to other websites without it as well.
 - Font collections (`.ttc`) are no longer accepted, because iOS does not support them in a profile.
 - The page “API tokens” shows the version of conf:etti at the bottom.
+- On a phone, pages with a table no longer scroll sideways as a whole; only the table does.
 
 ## 0.11.1
 

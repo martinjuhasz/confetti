@@ -457,7 +457,9 @@ label.check {
 	white-space: nowrap;
 }
 
+/* Positioned, so that visually hidden text inside scrolls along instead of widening the page. */
 .table-wrap {
+	position: relative;
 	overflow-x: auto;
 	border: 1px solid var(--line);
 	border-radius: 14px;
