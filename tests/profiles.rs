@@ -711,7 +711,8 @@ fn golden_more_kinds() {
                 json!({
                     "name": "Office (certificate)", "server": "vpn.example.org", "remote_id": "vpn.example.org",
                     "local_id": "robin", "auth": "Certificate", "identity": uuid(2), "on_demand": false,
-                    "all_traffic": true, "pfs": false
+                    "all_traffic": true, "exclude_local": false,
+                    "exclude_cellular_services": true, "exclude_apns": true, "exclude_devices": true, "pfs": false
                 }),
                 &[],
             ),
@@ -773,6 +774,75 @@ fn golden_more_kinds() {
                 json!({ "host": "192.0.2.20", "path": "/ipp/print", "port": 631, "tls": true }),
                 &[],
             ),
+            payload(
+                21,
+                "scep",
+                json!({
+                    "url": "https://scep.example.org/scep", "ca_name": "office", "subject": ["CN=robin", "O=Example, Inc."],
+                    "san_email": "robin@example.org", "key_size": "2048", "key_usage": "5", "extractable": false
+                }),
+                &["challenge"],
+            ),
+            payload(
+                22,
+                "acme",
+                json!({
+                    "url": "https://acme.example.org/directory", "subject": ["CN=robin", "1.2.3.4=example"],
+                    "san_dns": "robin.example.org", "extended_usage": ["1.3.6.1.5.5.7.3.2"], "key_size": "384",
+                    "key_usage": "1", "hardware_bound": true, "attest": true
+                }),
+                &["client_identifier"],
+            ),
+            payload(
+                23,
+                "airplay",
+                json!({ "device": "Living Room" }),
+                &["password"],
+            ),
+            payload(
+                24,
+                "mail",
+                json!({
+                    "description": "Signed", "email": "robin@example.org", "account_type": "EmailTypeIMAP",
+                    "in_host": "imap.example.org", "in_port": 993, "in_ssl": true, "in_auth": "EmailAuthPassword",
+                    "in_path_prefix": "INBOX", "out_host": "smtp.example.org", "out_port": 587, "out_ssl": true,
+                    "out_auth": "EmailAuthPassword", "out_same_password": false, "prevent_move": true,
+                    "prevent_app_sheet": true, "exclude_recents": true, "mail_drop": true, "smime_sign": true,
+                    "smime_sign_identity": uuid(2), "smime_encrypt_identity": uuid(21), "smime_encrypt": true,
+                    "smime_encrypt_switch": true
+                }),
+                &[],
+            ),
+            payload(
+                25,
+                "wifi",
+                json!({
+                    "ssid": "Proxy", "encryption": "WPA3", "auto_join": true, "hidden": false,
+                    "disable_mac_randomization": false, "proxy": "Manual", "proxy_server": "proxy.example.org",
+                    "proxy_port": 3128, "proxy_username": "robin"
+                }),
+                &["password", "proxy_password"],
+            ),
+            payload(
+                26,
+                "wifi_enterprise",
+                json!({
+                    "ssid": "PAC", "encryption": "Any", "auto_join": true, "hidden": false, "eap_type": "13",
+                    "identity": uuid(22), "proxy": "Auto", "proxy_pac_url": "https://proxy.example.org/proxy.pac",
+                    "proxy_pac_fallback": true
+                }),
+                &[],
+            ),
+            payload(
+                27,
+                "vpn_ipsec",
+                json!({
+                    "name": "On demand", "server": "ipsec.example.org", "auth": "Certificate", "identity": uuid(2),
+                    "on_demand": true, "on_demand_exclude_ssids": ["Home Wi-Fi"], "dns_servers": ["192.0.2.53"],
+                    "dns_match_domains": ["example.org"], "dns_search_domains": ["example.org"]
+                }),
+                &[],
+            ),
         ],
     };
     // Every sample payload must also pass the check applied when saving.
@@ -787,11 +857,14 @@ fn golden_more_kinds() {
         let checked =
             confetti::payloads::check(kind, &p.fields, &serde_json::Map::new(), &stored, &all)
                 .unwrap_or_else(|e| panic!("{}: {e:?}", p.kind));
-        assert_eq!(
-            checked.fields, p.fields,
-            "{}: the check changes the fields",
-            p.kind
-        );
+        for (key, value) in &p.fields {
+            assert_eq!(
+                checked.fields.get(key),
+                Some(value),
+                "{}: the check changes {key}",
+                p.kind
+            );
+        }
     }
 
     let wg = "[Interface]\nPrivateKey = EXAMPLEKEY\n\n[Peer]\nEndpoint = wg.example.org:51820\n";
@@ -817,6 +890,13 @@ fn golden_more_kinds() {
         ),
         (uuid(13), secret(&[("config", wg)])),
         (uuid(16), secret(&[("password", "apn-pw")])),
+        (uuid(21), secret(&[("challenge", "scep-pw")])),
+        (uuid(22), secret(&[("client_identifier", "acme-pw")])),
+        (uuid(23), secret(&[("password", "airplay-pw")])),
+        (
+            uuid(25),
+            secret(&[("password", "wifi2-pw"), ("proxy_password", "proxy-pw")]),
+        ),
     ]);
     let stamp = Stamp {
         number: 1,
@@ -939,4 +1019,51 @@ async fn references_and_profile_settings() {
             .contains("Wi-Fi with sign-in"),
         "{body}"
     );
+}
+
+/// iOS takes one AirPlay payload per device, so several destinations end up in the same one.
+#[test]
+fn airplay_passwords_share_a_payload() {
+    let uuid = |n: u8| format!("00000000-0000-4000-8000-0000000002{n:02}");
+    let names = ["Living Room", "Office"];
+    let mut snapshot = Snapshot {
+        name: "AirPlay".into(),
+        description: String::new(),
+        organization: String::new(),
+        identifier: "org.example.confetti.airplay".into(),
+        uuid: uuid(0),
+        removal_date: None,
+        consent_text: String::new(),
+        payloads: Vec::new(),
+    };
+    let mut secrets = HashMap::new();
+    for (n, name) in (1..).zip(names) {
+        snapshot.payloads.push(PayloadData {
+            kind: "airplay".into(),
+            uuid: uuid(n),
+            fields: json!({ "device": name }).as_object().unwrap().clone(),
+            secrets: vec!["password".into()],
+            marks: HashMap::new(),
+        });
+        let password = HashMap::from([("password".to_owned(), format!("{name}-pw"))]);
+        secrets.insert(uuid(n), password);
+    }
+    let bytes = render(&snapshot, Secrets::Real(&secrets), None).unwrap();
+    let profile = plist::from_bytes::<plist::Dictionary>(&bytes).unwrap();
+    let content = profile["PayloadContent"].as_array().unwrap();
+    assert_eq!(content.len(), 1);
+    let entries = content[0].as_dictionary().unwrap()["Passwords"]
+        .as_array()
+        .unwrap();
+    for (entry, name) in entries.iter().zip(names) {
+        let entry = entry.as_dictionary().unwrap();
+        assert_eq!(entry["DeviceName"].as_string(), Some(name));
+        assert_eq!(
+            entry["Password"].as_string(),
+            Some(format!("{name}-pw").as_str())
+        );
+    }
+    assert_eq!(entries.len(), 2);
+    let redacted = String::from_utf8(render(&snapshot, Secrets::Redacted, None).unwrap()).unwrap();
+    assert!(!redacted.contains("-pw"));
 }

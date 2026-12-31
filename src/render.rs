@@ -64,10 +64,25 @@ pub const REDACTED: &str = "••••••••";
 
 pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Result<Vec<u8>> {
     let mut content = Vec::new();
+    let mut airplay = None;
     for payload in &snapshot.payloads {
-        content.push(Plist::Dictionary(render_payload(
-            snapshot, payload, &secrets,
-        )?));
+        let mut dict = render_payload(snapshot, payload, &secrets)?;
+        // iOS takes only one AirPlay payload per device; it holds the passwords of all destinations.
+        if payload.kind == "airplay" {
+            if let Some(first) = airplay {
+                let more = dict.remove("Passwords").and_then(Plist::into_array);
+                if let Some(Plist::Array(all)) = content
+                    .get_mut(first)
+                    .and_then(Plist::as_dictionary_mut)
+                    .and_then(|d| d.get_mut("Passwords"))
+                {
+                    all.extend(more.into_iter().flatten());
+                }
+                continue;
+            }
+            airplay = Some(content.len());
+        }
+        content.push(Plist::Dictionary(dict));
     }
 
     let status = match stamp {
@@ -268,11 +283,11 @@ fn render_payload(
                 dict.remove("LDAPSearchSettings");
             }
         }
-        "vpn_ikev2" | "wireguard" => {
-            let section = if kind.id == "wireguard" {
-                "VPN"
-            } else {
-                "IKEv2"
+        "vpn_ikev2" | "vpn_ipsec" | "wireguard" => {
+            let section = match kind.id {
+                "wireguard" => "VPN",
+                "vpn_ipsec" => "IPSec",
+                _ => "IKEv2",
             };
             if kind.id == "vpn_ikev2" && fields.get("auth").and_then(Value::as_str) == Some("None")
             {
@@ -304,6 +319,16 @@ fn render_payload(
             }
         }
         _ => {}
+    }
+    if kind.id.starts_with("vpn_")
+        && let Some(Plist::Dictionary(dns)) = dict.get_mut("DNS")
+    {
+        // Domains alone mean nothing without a server.
+        if dns.contains_key("ServerAddresses") {
+            dns.insert("DNSProtocol".into(), "Cleartext".into());
+        } else {
+            dict.remove("DNS");
+        }
     }
     if let Some(declaration) = kind.declaration() {
         let (meta, settings) = dict
@@ -410,6 +435,15 @@ fn encode(value: Plist, encode: Encode) -> Plist {
             Some(n) => Plist::Array(vec![Plist::Integer(n.into())]),
             None => Plist::Array(vec![value]),
         },
+        Encode::Subject => {
+            let parts = value.into_array().unwrap_or_default();
+            let names = parts.iter().filter_map(Plist::as_string).map(|part| {
+                // Only an entry that is a placeholder as a whole can lack the name.
+                let (name, value) = part.split_once('=').unwrap_or(("CN", part));
+                Plist::Array(vec![Plist::Array(vec![name.into(), value.into()])])
+            });
+            Plist::Array(names.collect())
+        }
     }
 }
 

@@ -2,8 +2,8 @@
 
 pub(super) const DE: &[(&str, &str)] = &[
     (
-        "An “Identity” payload of this profile. Add it there first, then select it here.",
-        "Eine „Identität“ aus diesem Profil. Erst dort anlegen, dann hier auswählen.",
+        "An “Identity”, SCEP or ACME payload of this profile. Add it there first, then select it here.",
+        "Eine „Identität“ oder ein SCEP- oder ACME-Zertifikat aus diesem Profil. Erst dort anlegen, dann hier auswählen.",
     ),
     (
         "The device connects on its own as soon as it is online.",
@@ -319,4 +319,153 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Font", "Schrift"),
     ("Path", "Pfad"),
     ("Content", "Inhalt"),
+    ("Proxy", "Proxy"),
+    ("Manual", "Manuell"),
+    ("Automatic (PAC file)", "Automatisch (PAC-Datei)"),
+    ("Address of the PAC file", "Adresse der PAC-Datei"),
+    (
+        "Leave empty to have the device look for it in the network.",
+        "Leer lassen, damit das Gerät sie im Netz sucht.",
+    ),
+    (
+        "Connect directly if the PAC file cannot be reached",
+        "Direkt verbinden, wenn die PAC-Datei nicht erreichbar ist",
+    ),
+    ("IMAP path prefix", "IMAP-Pfadpräfix"),
+    (
+        "Rarely needed, for example INBOX.",
+        "Selten nötig, zum Beispiel INBOX.",
+    ),
+    (
+        "Send only from the Mail app, not from other apps",
+        "Nur aus der App „Mail“ senden, nicht aus anderen Apps",
+    ),
+    (
+        "Do not sync recent addresses",
+        "Zuletzt benutzte Adressen nicht abgleichen",
+    ),
+    ("S/MIME", "S/MIME"),
+    ("Sign outgoing mail", "Ausgehende Mails signieren"),
+    ("Certificate for signing", "Zertifikat zum Signieren"),
+    ("Certificate for encryption", "Zertifikat zum Verschlüsseln"),
+    (
+        "Decrypts mail to this account. Outgoing mail carries its public part so that others can reply encrypted.",
+        "Entschlüsselt Mails an dieses Konto. Ausgehende Mails enthalten den öffentlichen Teil, damit andere verschlüsselt antworten können.",
+    ),
+    (
+        "Encrypt outgoing mail by default",
+        "Ausgehende Mails standardmäßig verschlüsseln",
+    ),
+    (
+        "Works only for recipients whose certificate the device knows.",
+        "Klappt nur bei Empfängern, deren Zertifikat das Gerät kennt.",
+    ),
+    (
+        "Let the user decide on encryption per message",
+        "Verschlüsselung je Mail wählbar machen",
+    ),
+    ("DNS", "DNS"),
+    ("DNS servers", "DNS-Server"),
+    (
+        "IP addresses, one per line. Leave empty to use what the VPN server announces.",
+        "IP-Adressen, eine je Zeile. Leer lassen, um die Vorgabe des VPN-Servers zu nutzen.",
+    ),
+    (
+        "One per line. Leave empty to use the servers for all queries.",
+        "Eine je Zeile. Leer lassen, damit die Server für alle Anfragen gelten.",
+    ),
+    ("Search domains", "Suchdomains"),
+    (
+        "One per line. Completes short names such as “nas”.",
+        "Eine je Zeile. Ergänzt kurze Namen wie „nas“.",
+    ),
+    ("Keep the local network outside", "Lokales Netz ausnehmen"),
+    (
+        "Keep cellular services outside (Wi-Fi Calling, MMS, voicemail)",
+        "Mobilfunkdienste ausnehmen (WLAN-Anrufe, MMS, Voicemail)",
+    ),
+    (
+        "Keep push notifications outside",
+        "Push-Mitteilungen ausnehmen",
+    ),
+    (
+        "Keep connected devices outside (USB, Wi-Fi)",
+        "Verbundene Geräte ausnehmen (USB, WLAN)",
+    ),
+    (
+        "One part per line, for example CN=robin and O=Example. The server may override it.",
+        "Ein Teil je Zeile, zum Beispiel CN=robin und O=Example. Der Server kann das überschreiben.",
+    ),
+    (
+        "Expected CN=, O=, OU=, L=, ST=, C= or a dotted OID, followed by the value.",
+        "Erwartet wird CN=, O=, OU=, L=, ST=, C= oder eine OID mit Punkten, gefolgt vom Wert.",
+    ),
+    ("Signing and encryption", "Signieren und Verschlüsseln"),
+    ("Signing", "Signieren"),
+    ("Encryption", "Verschlüsseln"),
+    (
+        "Certificate from a SCEP server",
+        "Zertifikat von einem SCEP-Server",
+    ),
+    (
+        "The device creates the key itself and requests the certificate during installation. It must be able to reach the server at that moment.",
+        "Das Gerät erzeugt den Schlüssel selbst und fordert das Zertifikat bei der Installation an. Es muss den Server dabei erreichen können.",
+    ),
+    ("Name of the CA", "Name der CA"),
+    (
+        "Only needed if the server offers several.",
+        "Nur nötig, wenn der Server mehrere anbietet.",
+    ),
+    ("Challenge password", "Challenge-Passwort"),
+    ("Subject", "Antragsteller (Subject)"),
+    ("DNS name", "DNS-Name"),
+    ("User principal name (UPN)", "Benutzerprinzipalname (UPN)"),
+    ("Key", "Schlüssel"),
+    ("Key size", "Schlüssellänge"),
+    ("2048 bits", "2048 Bit"),
+    ("4096 bits", "4096 Bit"),
+    ("Key usage", "Verwendung des Schlüssels"),
+    ("Key may be exported", "Schlüssel darf exportiert werden"),
+    (
+        "Certificate from an ACME server",
+        "Zertifikat von einem ACME-Server",
+    ),
+    (
+        "For a CA of your own that supports the challenge “device-attest-01”, such as step-ca; Let’s Encrypt does not issue certificates for devices. The device must be able to reach the server during installation.",
+        "Für eine eigene CA, die die Challenge „device-attest-01“ beherrscht, etwa step-ca; Let’s Encrypt stellt keine Zertifikate für Geräte aus. Das Gerät muss den Server bei der Installation erreichen können.",
+    ),
+    ("Directory address", "Adresse des Verzeichnisses"),
+    ("Must start with https://.", "Muss mit https:// beginnen."),
+    ("Client identifier", "Client-Kennung"),
+    (
+        "Tells the server which device is asking. Use a value of its own for each device.",
+        "Sagt dem Server, welches Gerät anfragt. Je Gerät einen eigenen Wert verwenden.",
+    ),
+    ("Extended key usage", "Erweiterte Schlüsselverwendung"),
+    (
+        "OIDs, one per line, for example 1.3.6.1.5.5.7.3.2 for signing in to servers.",
+        "OIDs, eine je Zeile, zum Beispiel 1.3.6.1.5.5.7.3.2 für die Anmeldung an Servern.",
+    ),
+    (
+        "Bind the key to the device",
+        "Schlüssel an das Gerät binden",
+    ),
+    (
+        "The key is created in the Secure Enclave and never leaves it.",
+        "Der Schlüssel entsteht in der Secure Enclave und verlässt sie nie.",
+    ),
+    (
+        "Prove to the server that it is a genuine device",
+        "Dem Server beweisen, dass es ein echtes Gerät ist",
+    ),
+    ("AirPlay password", "AirPlay-Passwort"),
+    (
+        "Stores the password of an AirPlay destination, such as an Apple TV. Add one payload per destination.",
+        "Hinterlegt das Passwort eines AirPlay-Ziels, etwa eines Apple TV. Je Ziel einen eigenen Inhalt anlegen.",
+    ),
+    ("Name of the destination", "Name des Ziels"),
+    (
+        "Exactly as it appears in the AirPlay list.",
+        "Genau so, wie es in der AirPlay-Liste steht.",
+    ),
 ];

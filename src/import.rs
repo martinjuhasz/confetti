@@ -43,7 +43,14 @@ const META: &[&str] = &[
 ];
 
 /// Keys that conf:etti derives from other settings and that may be absent in the original.
-const DERIVED: &[&str] = &["SubCalAccountUseSSL"];
+const DERIVED: &[&str] = &["SubCalAccountUseSSL", "PayloadContent.Key Type"];
+
+/// Selections whose default in the form differs from what the device assumes when the key is absent.
+const NOT_THE_DEFAULT: &[&str] = &[
+    "PayloadContent.Keysize",
+    "PayloadContent.Key Usage",
+    "UsageFlags",
+];
 
 /// What Apple assumes when a yes/no key is absent, where that is “yes”. All others count as “no”.
 /// Source: `default` in the `apple/device-management` schema, as of December 2026.
@@ -62,6 +69,11 @@ fn absent_means_true(kind: &Kind, field: &Field) -> bool {
                 | "EnableCalendars"
                 | "EnableReminders"
                 | "EnableNotes"
+                | "IKEv2.ExcludeLocalNetworks"
+                | "IKEv2.ExcludeCellularServices"
+                | "IKEv2.ExcludeAPNs"
+                | "IKEv2.ExcludeDeviceCommunication"
+                | "PayloadContent.KeyIsExtractable"
         )
 }
 
@@ -214,7 +226,14 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
             }
             Input::List { .. } => {
                 if let Some(Plist::Array(items)) = found {
-                    let texts: Vec<&str> = items.iter().filter_map(Plist::as_string).collect();
+                    let texts: Vec<String> = match field.encode {
+                        Encode::Subject => items.iter().filter_map(subject_part).collect(),
+                        _ => items
+                            .iter()
+                            .filter_map(Plist::as_string)
+                            .map(str::to_owned)
+                            .collect(),
+                    };
                     fields.insert(field.key.into(), json!(texts));
                 }
             }
@@ -237,6 +256,7 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
     // “Connect automatically” has no key of its own; it sets two.
     if let Some(section) = match kind.id {
         "vpn_ikev2" => Some("IKEv2"),
+        "vpn_ipsec" => Some("IPSec"),
         "wireguard" => Some("VPN"),
         _ => None,
     } {
@@ -254,6 +274,17 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
         fields.insert("exclude_ssids".into(), ssids);
     }
     (fields, secrets)
+}
+
+/// `[["CN", "robin"]]` as `CN=robin`.
+fn subject_part(part: &Plist) -> Option<String> {
+    let [pair] = part.as_array()?.as_slice() else {
+        return None;
+    };
+    match pair.as_array()?.as_slice() {
+        [name, value] => Some(format!("{}={}", name.as_string()?, value.as_string()?)),
+        _ => None,
+    }
 }
 
 /// The Wi-Fi networks that a leading “Disconnect” rule exempts.
@@ -346,6 +377,7 @@ fn as_form(
         .iter()
         .filter(|f| matches!(f.input, Input::Bool | Input::Select { .. }))
         .filter_map(|f| f.plist)
+        .filter(|path| !NOT_THE_DEFAULT.contains(path))
         .chain(DERIVED.iter().copied())
         .collect();
     if produced.keys().any(|path| {

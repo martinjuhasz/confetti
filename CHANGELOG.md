@@ -14,6 +14,13 @@
 - **Breaking:** 15 restrictions are gone: camera, unlocking with Face ID or Touch ID, unlocking with Apple Watch,
   Handoff, in-app purchases, iCloud Backup, iCloud Keychain, iCloud Photos, Shared Albums, Siri Suggestions from
   the internet, sync while roaming, JavaScript and pop-ups in Safari, app ratings and explicit books.
+- New kinds: certificates that the device requests itself from a SCEP or ACME server, usable wherever an identity is,
+  and passwords for AirPlay destinations.
+- Mail and Exchange: S/MIME signing and encryption, sending only from the Mail app, and no syncing of recent
+  addresses. Mail also has “Do not allow moving mail to other accounts”, Mail Drop and an IMAP path prefix.
+- Wi-Fi: a proxy, manual or through a PAC file.
+- VPN: DNS servers of your own for IKEv2, IPsec and L2TP; for IKEv2, what stays outside when all traffic goes through
+  the tunnel; for IPsec with a certificate, automatic connection.
 - Font collections (`.ttc`) are no longer accepted, because iOS does not support them in a profile.
 
 ## 0.11.1

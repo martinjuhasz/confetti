@@ -243,10 +243,10 @@
 				<string>robin</string>
 				<key>AuthPassword</key>
 				<string>ikev2-pw</string>
-				<key>IncludeAllNetworks</key>
-				<integer>0</integer>
 				<key>EnablePFS</key>
 				<integer>1</integer>
+				<key>IncludeAllNetworks</key>
+				<integer>0</integer>
 				<key>ExtendedAuthEnabled</key>
 				<integer>1</integer>
 				<key>OnDemandEnabled</key>
@@ -287,10 +287,18 @@
 				<string>Certificate</string>
 				<key>PayloadCertificateUUID</key>
 				<string>00000000-0000-4000-8000-000000000102</string>
-				<key>IncludeAllNetworks</key>
-				<integer>1</integer>
 				<key>EnablePFS</key>
 				<integer>0</integer>
+				<key>IncludeAllNetworks</key>
+				<integer>1</integer>
+				<key>ExcludeLocalNetworks</key>
+				<integer>0</integer>
+				<key>ExcludeCellularServices</key>
+				<integer>1</integer>
+				<key>ExcludeAPNs</key>
+				<integer>1</integer>
+				<key>ExcludeDeviceCommunication</key>
+				<integer>1</integer>
 			</dict>
 		</dict>
 		<dict>
@@ -628,6 +636,314 @@ Endpoint = wg.example.org:51820
 					<true/>
 				</dict>
 			</array>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.security.scep</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000121</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000121</string>
+			<key>PayloadDisplayName</key>
+			<string>Certificate from a SCEP server: https://scep.example.org/scep</string>
+			<key>PayloadContent</key>
+			<dict>
+				<key>Key Type</key>
+				<string>RSA</string>
+				<key>URL</key>
+				<string>https://scep.example.org/scep</string>
+				<key>Name</key>
+				<string>office</string>
+				<key>Challenge</key>
+				<string>scep-pw</string>
+				<key>Subject</key>
+				<array>
+					<array>
+						<array>
+							<string>CN</string>
+							<string>robin</string>
+						</array>
+					</array>
+					<array>
+						<array>
+							<string>O</string>
+							<string>Example, Inc.</string>
+						</array>
+					</array>
+				</array>
+				<key>SubjectAltName</key>
+				<dict>
+					<key>rfc822Name</key>
+					<string>robin@example.org</string>
+				</dict>
+				<key>Keysize</key>
+				<integer>2048</integer>
+				<key>Key Usage</key>
+				<integer>5</integer>
+				<key>KeyIsExtractable</key>
+				<false/>
+			</dict>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.security.acme</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000122</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000122</string>
+			<key>PayloadDisplayName</key>
+			<string>Certificate from an ACME server: https://acme.example.org/directory</string>
+			<key>KeyType</key>
+			<string>ECSECPrimeRandom</string>
+			<key>DirectoryURL</key>
+			<string>https://acme.example.org/directory</string>
+			<key>ClientIdentifier</key>
+			<string>acme-pw</string>
+			<key>Subject</key>
+			<array>
+				<array>
+					<array>
+						<string>CN</string>
+						<string>robin</string>
+					</array>
+				</array>
+				<array>
+					<array>
+						<string>1.2.3.4</string>
+						<string>example</string>
+					</array>
+				</array>
+			</array>
+			<key>SubjectAltName</key>
+			<dict>
+				<key>dNSName</key>
+				<string>robin.example.org</string>
+			</dict>
+			<key>ExtendedKeyUsage</key>
+			<array>
+				<string>1.3.6.1.5.5.7.3.2</string>
+			</array>
+			<key>KeySize</key>
+			<integer>384</integer>
+			<key>UsageFlags</key>
+			<integer>1</integer>
+			<key>HardwareBound</key>
+			<true/>
+			<key>Attest</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.airplay</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000123</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000123</string>
+			<key>PayloadDisplayName</key>
+			<string>AirPlay password: Living Room</string>
+			<key>Passwords</key>
+			<array>
+				<dict>
+					<key>DeviceName</key>
+					<string>Living Room</string>
+					<key>Password</key>
+					<string>airplay-pw</string>
+				</dict>
+			</array>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.mail.managed</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000124</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000124</string>
+			<key>PayloadDisplayName</key>
+			<string>Mail account: Signed</string>
+			<key>EmailAccountDescription</key>
+			<string>Signed</string>
+			<key>EmailAddress</key>
+			<string>robin@example.org</string>
+			<key>EmailAccountType</key>
+			<string>EmailTypeIMAP</string>
+			<key>IncomingMailServerHostName</key>
+			<string>imap.example.org</string>
+			<key>IncomingMailServerPortNumber</key>
+			<integer>993</integer>
+			<key>IncomingMailServerUseSSL</key>
+			<true/>
+			<key>IncomingMailServerAuthentication</key>
+			<string>EmailAuthPassword</string>
+			<key>IncomingMailServerIMAPPathPrefix</key>
+			<string>INBOX</string>
+			<key>OutgoingMailServerHostName</key>
+			<string>smtp.example.org</string>
+			<key>OutgoingMailServerPortNumber</key>
+			<integer>587</integer>
+			<key>OutgoingMailServerUseSSL</key>
+			<true/>
+			<key>OutgoingMailServerAuthentication</key>
+			<string>EmailAuthPassword</string>
+			<key>OutgoingPasswordSameAsIncomingPassword</key>
+			<false/>
+			<key>PreventMove</key>
+			<true/>
+			<key>PreventAppSheet</key>
+			<true/>
+			<key>disableMailRecentsSyncing</key>
+			<true/>
+			<key>allowMailDrop</key>
+			<true/>
+			<key>SMIMESigningEnabled</key>
+			<true/>
+			<key>SMIMESigningCertificateUUID</key>
+			<string>00000000-0000-4000-8000-000000000102</string>
+			<key>SMIMEEncryptionCertificateUUID</key>
+			<string>00000000-0000-4000-8000-000000000121</string>
+			<key>SMIMEEncryptByDefault</key>
+			<true/>
+			<key>SMIMEEnableEncryptionPerMessageSwitch</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.wifi.managed</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000125</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000125</string>
+			<key>PayloadDisplayName</key>
+			<string>Wi-Fi: Proxy</string>
+			<key>SSID_STR</key>
+			<string>Proxy</string>
+			<key>EncryptionType</key>
+			<string>WPA3</string>
+			<key>Password</key>
+			<string>wifi2-pw</string>
+			<key>AutoJoin</key>
+			<true/>
+			<key>HIDDEN_NETWORK</key>
+			<false/>
+			<key>DisableAssociationMACRandomization</key>
+			<false/>
+			<key>ProxyType</key>
+			<string>Manual</string>
+			<key>ProxyServer</key>
+			<string>proxy.example.org</string>
+			<key>ProxyServerPort</key>
+			<integer>3128</integer>
+			<key>ProxyUsername</key>
+			<string>robin</string>
+			<key>ProxyPassword</key>
+			<string>proxy-pw</string>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.wifi.managed</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000126</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000126</string>
+			<key>PayloadDisplayName</key>
+			<string>Wi-Fi with sign-in (802.1X): PAC</string>
+			<key>SSID_STR</key>
+			<string>PAC</string>
+			<key>EncryptionType</key>
+			<string>Any</string>
+			<key>AutoJoin</key>
+			<true/>
+			<key>HIDDEN_NETWORK</key>
+			<false/>
+			<key>EAPClientConfiguration</key>
+			<dict>
+				<key>AcceptEAPTypes</key>
+				<array>
+					<integer>13</integer>
+				</array>
+			</dict>
+			<key>PayloadCertificateUUID</key>
+			<string>00000000-0000-4000-8000-000000000122</string>
+			<key>ProxyType</key>
+			<string>Auto</string>
+			<key>ProxyPACURL</key>
+			<string>https://proxy.example.org/proxy.pac</string>
+			<key>ProxyPACFallbackAllowed</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>PayloadType</key>
+			<string>com.apple.vpn.managed</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>PayloadIdentifier</key>
+			<string>org.example.confetti.more.00000000-0000-4000-8000-000000000127</string>
+			<key>PayloadUUID</key>
+			<string>00000000-0000-4000-8000-000000000127</string>
+			<key>PayloadDisplayName</key>
+			<string>VPN (IPsec, Cisco): On demand</string>
+			<key>VPNType</key>
+			<string>IPSec</string>
+			<key>IPSec</key>
+			<dict>
+				<key>XAuthEnabled</key>
+				<integer>1</integer>
+				<key>RemoteAddress</key>
+				<string>ipsec.example.org</string>
+				<key>AuthenticationMethod</key>
+				<string>Certificate</string>
+				<key>PayloadCertificateUUID</key>
+				<string>00000000-0000-4000-8000-000000000102</string>
+				<key>OnDemandEnabled</key>
+				<integer>1</integer>
+				<key>OnDemandRules</key>
+				<array>
+					<dict>
+						<key>Action</key>
+						<string>Disconnect</string>
+						<key>InterfaceTypeMatch</key>
+						<string>WiFi</string>
+						<key>SSIDMatch</key>
+						<array>
+							<string>Home Wi-Fi</string>
+						</array>
+					</dict>
+					<dict>
+						<key>Action</key>
+						<string>Connect</string>
+					</dict>
+				</array>
+			</dict>
+			<key>UserDefinedName</key>
+			<string>On demand</string>
+			<key>DNS</key>
+			<dict>
+				<key>ServerAddresses</key>
+				<array>
+					<string>192.0.2.53</string>
+				</array>
+				<key>SupplementalMatchDomains</key>
+				<array>
+					<string>example.org</string>
+				</array>
+				<key>SearchDomains</key>
+				<array>
+					<string>example.org</string>
+				</array>
+				<key>DNSProtocol</key>
+				<string>Cleartext</string>
+			</dict>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>

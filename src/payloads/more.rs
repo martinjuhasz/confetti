@@ -5,10 +5,11 @@ use serde_json::json;
 
 use super::{Encode, Field, FileFormat, Format, HOST_HELP, Input, Kind, PASSWORD_HELP};
 
-const IDENTITY: &[&str] = &["identity"];
+/// Kinds that put a certificate with its key on the device.
+const IDENTITY: &[&str] = &["identity", "scep", "acme"];
 const CERTIFICATE: &[&str] = &["certificate"];
 const IDENTITY_HELP: &str =
-    "An “Identity” payload of this profile. Add it there first, then select it here.";
+    "An “Identity”, SCEP or ACME payload of this profile. Add it there first, then select it here.";
 const ON_DEMAND_HELP: &str = "The device connects on its own as soon as it is online.";
 
 fn on_demand() -> Field {
@@ -32,6 +33,151 @@ fn restriction(key: &'static str, label: &'static str) -> Field {
 fn force(key: &'static str, label: &'static str) -> Field {
     Field::bool(key, label, false).plist(key)
 }
+
+/// Proxy of a Wi-Fi network, the same for both Wi-Fi kinds.
+pub(super) fn wifi_proxy() -> Vec<Field> {
+    vec![
+        Field::select(
+            "proxy",
+            "Proxy",
+            &[
+                ("None", "None"),
+                ("Manual", "Manual"),
+                ("Auto", "Automatic (PAC file)"),
+            ],
+            "None",
+        )
+        .plist("ProxyType")
+        .group("Proxy"),
+        Field::formatted("proxy_server", "Proxy server", Format::Host)
+            .plist("ProxyServer")
+            .required()
+            .help(HOST_HELP)
+            .show_if("proxy", &["Manual"]),
+        Field::port("proxy_port", "Proxy port")
+            .plist("ProxyServerPort")
+            .required()
+            .show_if("proxy", &["Manual"]),
+        Field::text("proxy_username", "User name")
+            .plist("ProxyUsername")
+            .show_if("proxy", &["Manual"]),
+        Field::secret("proxy_password", "Password")
+            .plist("ProxyPassword")
+            .show_if("proxy", &["Manual"]),
+        Field::formatted("proxy_pac_url", "Address of the PAC file", Format::HttpUrl)
+            .plist("ProxyPACURL")
+            .help("Leave empty to have the device look for it in the network.")
+            .show_if("proxy", &["Auto"]),
+        Field::bool(
+            "proxy_pac_fallback",
+            "Connect directly if the PAC file cannot be reached",
+            false,
+        )
+        .plist("ProxyPACFallbackAllowed")
+        .show_if("proxy", &["Auto"]),
+    ]
+}
+
+pub(super) fn prevent_app_sheet() -> Field {
+    Field::bool(
+        "prevent_app_sheet",
+        "Send only from the Mail app, not from other apps",
+        false,
+    )
+    .plist("PreventAppSheet")
+}
+
+pub(super) fn exclude_recents() -> Field {
+    Field::bool("exclude_recents", "Do not sync recent addresses", false)
+        .plist("disableMailRecentsSyncing")
+}
+
+/// S/MIME, the same for mail and Exchange accounts.
+pub(super) fn smime() -> Vec<Field> {
+    vec![
+        Field::bool("smime_sign", "Sign outgoing mail", false)
+            .plist("SMIMESigningEnabled")
+            .group("S/MIME"),
+        Field::reference("smime_sign_identity", "Certificate for signing", IDENTITY)
+            .plist("SMIMESigningCertificateUUID")
+            .required()
+            .help(IDENTITY_HELP)
+            .show_if("smime_sign", &["true"]),
+        Field::reference(
+            "smime_encrypt_identity",
+            "Certificate for encryption",
+            IDENTITY,
+        )
+        .plist("SMIMEEncryptionCertificateUUID")
+        .help("Decrypts mail to this account. Outgoing mail carries its public part so that others can reply encrypted."),
+        Field::bool("smime_encrypt", "Encrypt outgoing mail by default", false)
+            .plist("SMIMEEncryptByDefault")
+            .help("Works only for recipients whose certificate the device knows."),
+        Field::bool(
+            "smime_encrypt_switch",
+            "Let the user decide on encryption per message",
+            false,
+        )
+        .plist("SMIMEEnableEncryptionPerMessageSwitch"),
+    ]
+}
+
+/// DNS servers inside the tunnel. `render` adds the protocol.
+fn vpn_dns() -> Vec<Field> {
+    vec![
+        Field::list("dns_servers", "DNS servers", Format::Host)
+            .plist("DNS.ServerAddresses")
+            .help("IP addresses, one per line. Leave empty to use what the VPN server announces.")
+            .group("DNS"),
+        Field::list("dns_match_domains", "Only for these domains", Format::Host)
+            .plist("DNS.SupplementalMatchDomains")
+            .help("One per line. Leave empty to use the servers for all queries."),
+        Field::list("dns_search_domains", "Search domains", Format::Host)
+            .plist("DNS.SearchDomains")
+            .help("One per line. Completes short names such as “nas”."),
+    ]
+}
+
+/// What stays outside although all traffic goes through the VPN. The defaults are those of iOS.
+fn vpn_exclusions() -> Vec<Field> {
+    [
+        (
+            "exclude_local",
+            "Keep the local network outside",
+            "IKEv2.ExcludeLocalNetworks",
+        ),
+        (
+            "exclude_cellular_services",
+            "Keep cellular services outside (Wi-Fi Calling, MMS, voicemail)",
+            "IKEv2.ExcludeCellularServices",
+        ),
+        (
+            "exclude_apns",
+            "Keep push notifications outside",
+            "IKEv2.ExcludeAPNs",
+        ),
+        (
+            "exclude_devices",
+            "Keep connected devices outside (USB, Wi-Fi)",
+            "IKEv2.ExcludeDeviceCommunication",
+        ),
+    ]
+    .into_iter()
+    .map(|(key, label, plist)| {
+        Field::flag(key, label, true)
+            .plist(plist)
+            .show_if("all_traffic", &["true"])
+    })
+    .collect()
+}
+
+const SUBJECT_HELP: &str =
+    "One part per line, for example CN=robin and O=Example. The server may override it.";
+const KEY_USAGES: &[(&str, &str)] = &[
+    ("5", "Signing and encryption"),
+    ("1", "Signing"),
+    ("4", "Encryption"),
+];
 
 pub(super) fn kinds() -> Vec<Kind> {
     vec![
@@ -87,8 +233,13 @@ pub(super) fn kinds() -> Vec<Kind> {
                 )
                 .plist("PreventMove")
                 .group("Rules"),
+                prevent_app_sheet(),
+                exclude_recents(),
                 Field::bool("mail_drop", "Allow Mail Drop", false).plist("allowMailDrop"),
-            ],
+            ]
+            .into_iter()
+            .chain(smime())
+            .collect(),
         },
         Kind {
             id: "ldap",
@@ -229,7 +380,10 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::list("server_names", "Trusted server names", Format::Plain)
                     .plist("EAPClientConfiguration.TLSTrustedServerNames")
                     .help("One per line, as written in the server certificate; * is allowed."),
-            ],
+            ]
+            .into_iter()
+            .chain(wifi_proxy())
+            .collect(),
         },
         Kind {
             id: "vpn_ikev2",
@@ -290,10 +444,14 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .group("Connection"),
                 on_demand(),
                 on_demand_exclude_ssids(),
+                Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
                 Field::flag("all_traffic", "Send all traffic through the VPN", false)
                     .plist("IKEv2.IncludeAllNetworks"),
-                Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
-            ],
+            ]
+            .into_iter()
+            .chain(vpn_exclusions())
+            .chain(vpn_dns())
+            .collect(),
         },
         Kind {
             id: "vpn_ipsec",
@@ -338,7 +496,13 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::secret("password", "Password")
                     .plist("IPSec.XAuthPassword")
                     .help(PASSWORD_HELP),
-            ],
+                // Without a certificate the device would have to ask for the shared secret or password.
+                on_demand().show_if("auth", &["Certificate"]),
+                on_demand_exclude_ssids(),
+            ]
+            .into_iter()
+            .chain(vpn_dns())
+            .collect(),
         },
         Kind {
             id: "vpn_l2tp",
@@ -369,7 +533,10 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .encode(Encode::Data),
                 Field::flag("all_traffic", "Send all traffic through the VPN", true)
                     .plist("IPv4.OverridePrimary"),
-            ],
+            ]
+            .into_iter()
+            .chain(vpn_dns())
+            .collect(),
         },
         Kind {
             id: "wireguard",
@@ -596,6 +763,129 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .help("Leave empty for the default port."),
                 Field::bool("tls", "Encrypted connection (TLS)", false)
                     .plist("AirPrint.0.ForceTLS"),
+            ],
+        },
+        Kind {
+            id: "scep",
+            label: "Certificate from a SCEP server",
+            category: "Certificates",
+            group: "certificates",
+            notice: Some(
+                "The device creates the key itself and requests the certificate during installation. \
+                 It must be able to reach the server at that moment.",
+            ),
+            summary: "url",
+            payload_type: "com.apple.security.scep",
+            fixed: vec![("PayloadContent.Key Type", json!("RSA"))],
+            fields: vec![
+                Field::formatted("url", "Server address", Format::HttpUrl)
+                    .plist("PayloadContent.URL")
+                    .required(),
+                Field::text("ca_name", "Name of the CA")
+                    .plist("PayloadContent.Name")
+                    .help("Only needed if the server offers several."),
+                Field::secret("challenge", "Challenge password").plist("PayloadContent.Challenge"),
+                Field::list("subject", "Subject", Format::Subject)
+                    .plist("PayloadContent.Subject")
+                    .encode(Encode::Subject)
+                    .help(SUBJECT_HELP)
+                    .group("Certificate"),
+                Field::formatted("san_email", "Email address", Format::Email)
+                    .plist("PayloadContent.SubjectAltName.rfc822Name"),
+                Field::text("san_dns", "DNS name")
+                    .plist("PayloadContent.SubjectAltName.dNSName"),
+                Field::text("san_upn", "User principal name (UPN)")
+                    .plist("PayloadContent.SubjectAltName.ntPrincipalName"),
+                Field::select(
+                    "key_size",
+                    "Key size",
+                    &[("2048", "2048 bits"), ("4096", "4096 bits")],
+                    "2048",
+                )
+                .plist("PayloadContent.Keysize")
+                .encode(Encode::Int)
+                .group("Key"),
+                Field::select("key_usage", "Key usage", KEY_USAGES, "5")
+                    .plist("PayloadContent.Key Usage")
+                    .encode(Encode::Int),
+                Field::bool("extractable", "Key may be exported", false)
+                    .plist("PayloadContent.KeyIsExtractable"),
+            ],
+        },
+        Kind {
+            id: "acme",
+            label: "Certificate from an ACME server",
+            category: "Certificates",
+            group: "certificates",
+            notice: Some(
+                "For a CA of your own that supports the challenge “device-attest-01”, such as step-ca; Let’s Encrypt does not issue \
+                 certificates for devices. The device must be able to reach the server during installation.",
+            ),
+            summary: "url",
+            payload_type: "com.apple.security.acme",
+            fixed: vec![("KeyType", json!("ECSECPrimeRandom"))],
+            fields: vec![
+                Field::formatted("url", "Directory address", Format::HttpUrl)
+                    .plist("DirectoryURL")
+                    .required()
+                    .help("Must start with https://."),
+                Field::secret("client_identifier", "Client identifier")
+                    .plist("ClientIdentifier")
+                    .required()
+                    .help("Tells the server which device is asking. Use a value of its own for each device."),
+                Field::list("subject", "Subject", Format::Subject)
+                    .plist("Subject")
+                    .encode(Encode::Subject)
+                    .required()
+                    .help(SUBJECT_HELP)
+                    .group("Certificate"),
+                Field::formatted("san_email", "Email address", Format::Email)
+                    .plist("SubjectAltName.rfc822Name"),
+                Field::text("san_dns", "DNS name").plist("SubjectAltName.dNSName"),
+                Field::text("san_upn", "User principal name (UPN)")
+                    .plist("SubjectAltName.ntPrincipalName"),
+                Field::list("extended_usage", "Extended key usage", Format::Plain)
+                    .plist("ExtendedKeyUsage")
+                    .help("OIDs, one per line, for example 1.3.6.1.5.5.7.3.2 for signing in to servers."),
+                Field::select(
+                    "key_size",
+                    "Key size",
+                    &[("256", "P-256"), ("384", "P-384")],
+                    "256",
+                )
+                .plist("KeySize")
+                .encode(Encode::Int)
+                .group("Key"),
+                Field::select("key_usage", "Key usage", KEY_USAGES, "5")
+                    .plist("UsageFlags")
+                    .encode(Encode::Int),
+                Field::bool("hardware_bound", "Bind the key to the device", true)
+                    .plist("HardwareBound")
+                    .help("The key is created in the Secure Enclave and never leaves it."),
+                Field::bool("attest", "Prove to the server that it is a genuine device", true)
+                    .plist("Attest")
+                    .show_if("hardware_bound", &["true"]),
+            ],
+        },
+        Kind {
+            id: "airplay",
+            label: "AirPlay password",
+            category: "Device",
+            group: "device",
+            notice: Some(
+                "Stores the password of an AirPlay destination, such as an Apple TV. Add one payload per destination.",
+            ),
+            summary: "device",
+            payload_type: "com.apple.airplay",
+            fixed: vec![],
+            fields: vec![
+                Field::text("device", "Name of the destination")
+                    .plist("Passwords.0.DeviceName")
+                    .required()
+                    .help("Exactly as it appears in the AirPlay list."),
+                Field::secret("password", "Password")
+                    .plist("Passwords.0.Password")
+                    .required(),
             ],
         },
         Kind {

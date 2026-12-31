@@ -33,6 +33,8 @@ pub enum Format {
     /// Any address with a scheme.
     Url,
     Email,
+    /// Part of a certificate subject, such as `CN=robin`.
+    Subject,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, utoipa::ToSchema)]
@@ -58,6 +60,8 @@ pub enum Encode {
     Array,
     /// A selection as a list with one number.
     IntArray,
+    /// A list of `CN=robin` as an X.500 name: `[[["CN", "robin"]], …]`.
+    Subject,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, utoipa::ToSchema)]
@@ -402,6 +406,10 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 Field::select("in_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword")
                     .plist("IncomingMailServerAuthentication"),
                 Field::text("in_username", "User name").plist("IncomingMailServerUsername"),
+                Field::text("in_path_prefix", "IMAP path prefix")
+                    .plist("IncomingMailServerIMAPPathPrefix")
+                    .help("Rarely needed, for example INBOX.")
+                    .show_if("account_type", &["EmailTypeIMAP"]),
                 Field::secret("in_password", "Password")
                     .plist("IncomingPassword")
                     .help(PASSWORD_HELP),
@@ -428,7 +436,20 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     .plist("OutgoingPassword")
                     .help(PASSWORD_HELP)
                     .show_if("out_same_password", &["false"]),
-            ],
+                Field::bool(
+                    "prevent_move",
+                    "Do not allow moving mail to other accounts",
+                    false,
+                )
+                .plist("PreventMove")
+                .group("Rules"),
+                more::prevent_app_sheet(),
+                more::exclude_recents(),
+                Field::bool("mail_drop", "Allow Mail Drop", false).plist("allowMailDrop"),
+            ]
+            .into_iter()
+            .chain(more::smime())
+            .collect(),
         },
         dav(
             "caldav",
@@ -510,7 +531,10 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 )
                 .plist("DisableAssociationMACRandomization")
                 .help("Only needed if the network recognises devices by their fixed address."),
-            ],
+            ]
+            .into_iter()
+            .chain(more::wifi_proxy())
+            .collect(),
         },
         Kind {
             id: "certificate",
@@ -972,6 +996,19 @@ fn check_text(
                 None => false,
             };
             (!ok).then_some("Not a valid email address.")
+        }
+        Format::Subject => {
+            let ok = text.split_once('=').is_some_and(|(name, value)| {
+                let known = matches!(name, "CN" | "O" | "OU" | "L" | "ST" | "C");
+                let oid = name.contains('.')
+                    && name
+                        .split('.')
+                        .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+                (known || oid) && !value.is_empty()
+            });
+            (!ok).then_some(
+                "Expected CN=, O=, OU=, L=, ST=, C= or a dotted OID, followed by the value.",
+            )
         }
     };
     match problem {

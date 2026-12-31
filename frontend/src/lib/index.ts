@@ -9,7 +9,7 @@ export interface User {
 }
 
 export type FieldInput =
-	| { type: 'text'; format: 'plain' | 'host' | 'http_url' | 'url' | 'email'; max: number }
+	| { type: 'text'; format: 'plain' | 'host' | 'http_url' | 'url' | 'email' | 'subject'; max: number }
 	| { type: 'number'; min: number; max: number }
 	| { type: 'bool' }
 	| { type: 'select'; options: [value: string, label: string][] }
