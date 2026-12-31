@@ -1,0 +1,65 @@
+# The checks that gate a merge on the maintainer's Forgejo, where Renovate merges by itself once they pass.
+# Forgejo ignores .github/workflows because this directory exists; GitHub runs those and ignores this one.
+# Its runner starts every job in the given container and has no "ubuntu-latest".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust in the version of the Dockerfile
+        run: |
+          version="$(sed -n 's/^FROM rust:\([0-9.]*\).*/\1/p' Dockerfile)"
+          test -n "$version"
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy,rustfmt --default-toolchain "$version"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Check and build the interface
+        working-directory: frontend
+        run: |
+          npm install -g "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          pnpm run check
+          pnpm run build
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  # Catches an update of a base image that the tests above do not see.
+  image:
+    runs-on: docker
+    container:
+      image: node:24-alpine
+    env:
+      NAME: confetti-ci-${{ github.run_id }}
+    steps:
+      - run: apk add --no-cache git docker-cli docker-cli-buildx openssl
+      - uses: actions/checkout@v4
+      - run: docker build -t "$NAME" .
+      - name: Start the image and wait until it is healthy
+        run: |
+          docker run -d --name "$NAME" \
+            -e CONFETTI_PUBLIC_URL=https://confetti.example.org \
+            -e CONFETTI_OIDC_ISSUER=https://id.example.org \
+            -e CONFETTI_OIDC_CLIENT_ID=ci \
+            -e CONFETTI_OIDC_CLIENT_SECRET=ci \
+            -e CONFETTI_MASTER_KEY="$(openssl rand -base64 32)" \
+            "$NAME"
+          for _ in $(seq 15); do
+            docker exec "$NAME" /usr/local/bin/confetti healthcheck && exit 0
+            sleep 1
+          done
+          docker logs "$NAME"
+          exit 1
+      - name: Clean up
+        if: always()
+        run: |
+          docker rm -fv "$NAME" || true
+          docker rmi "$NAME" || true

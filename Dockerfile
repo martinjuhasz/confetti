@@ -2,8 +2,8 @@
 
 FROM node:24-slim AS frontend
 WORKDIR /app/frontend
-RUN npm install -g pnpm@12.9.1
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm run build
