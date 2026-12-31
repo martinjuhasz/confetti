@@ -1,6 +1,6 @@
 # conf:etti: build the interface, embed it in the Rust binary, package it in an image without a shell.
 
-FROM node:24-slim AS frontend
+FROM node:24.24.0-slim AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm run build
 
-FROM rust:1.89-slim-bookworm AS backend
+FROM rust:1.100-slim-bookworm AS backend
 WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY migrations ./migrations
