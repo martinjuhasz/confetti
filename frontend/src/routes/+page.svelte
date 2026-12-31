@@ -298,12 +298,11 @@
 		flex-direction: column;
 		gap: 14px;
 	}
-	/* With many tiles the status moves to a line of its own. */
+	/* The status always has a line of its own, so that it sits at the same height on every card. */
 	.head {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
+		flex-direction: column;
+		align-items: flex-start;
 		gap: 12px;
 	}
 	.tiles {
@@ -312,6 +311,8 @@
 		align-items: center;
 		gap: 8px;
 		min-width: 0;
+		/* The height of a tile, also for a profile without payloads. */
+		min-height: 40px;
 	}
 	.more {
 		font-size: 14px;
