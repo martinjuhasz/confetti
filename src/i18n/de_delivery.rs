@@ -83,6 +83,18 @@ pub(super) const DE: &[(&str, &str)] = &[
     ),
     ("Good to know", "Gut zu wissen"),
     (
+        "Is an older version already installed?",
+        "Schon eine ältere Version installiert?",
+    ),
+    (
+        "Remove it first: Settings, General, “VPN &amp; Device Management”, choose the profile, “Remove Profile”. Otherwise the device may ask for the passwords of the accounts.",
+        "Lösche sie zuerst: Einstellungen, Allgemein, „VPN und Geräteverwaltung“, Profil auswählen, „Profil entfernen“. Sonst fragt das Gerät womöglich nach den Passwörtern der Accounts.",
+    ),
+    (
+        "Its Wi-Fi and VPN are gone until the new version is installed, so make sure that you can open this page without them.",
+        "WLAN und VPN daraus fehlen, bis die neue Version installiert ist. Achte also darauf, dass du diese Seite auch ohne sie öffnen kannst.",
+    ),
+    (
         "iOS shows the profile as “Not Signed”; that is expected here.",
         "iOS zeigt das Profil als „Nicht signiert“ an; das ist hier zu erwarten.",
     ),

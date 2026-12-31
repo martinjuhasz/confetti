@@ -60,6 +60,27 @@ pub struct Stamp {
     pub published_at: i64,
 }
 
+/// Accounts whose passwords iOS may drop when a new version is installed over the old one, although the
+/// new version contains them. Seen on iOS 27.2.1 for calendars and contacts; mail is included as a precaution.
+const LOSES_PASSWORDS: [&str; 3] = [
+    "com.apple.mail.managed",
+    "com.apple.caldav.account",
+    "com.apple.carddav.account",
+];
+
+/// Whether the old version should be removed from the device before one with these payloads is installed.
+pub fn remove_old_first(content: &[Plist]) -> bool {
+    has_type(content, |kind| LOSES_PASSWORDS.contains(&kind))
+}
+
+/// Whether a payload of a type that `wanted` accepts is among them.
+pub fn has_type(content: &[Plist], wanted: impl Fn(&str) -> bool) -> bool {
+    content
+        .iter()
+        .filter_map(|payload| payload.as_dictionary()?.get("PayloadType")?.as_string())
+        .any(wanted)
+}
+
 pub const REDACTED: &str = "••••••••";
 
 pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Result<Vec<u8>> {
@@ -92,11 +113,18 @@ pub fn render(snapshot: &Snapshot, secrets: Secrets, stamp: Option<Stamp>) -> Re
         ),
         None => t("Draft, not yet published").to_owned(),
     };
-    let description = if snapshot.description.is_empty() {
+    let mut description = if snapshot.description.is_empty() {
         status
     } else {
         format!("{}\n\n{status}", snapshot.description)
     };
+    // iOS shows the description before installing.
+    if remove_old_first(&content) {
+        description.push_str("\n\n");
+        description.push_str(t(
+            "Is an older version of this profile installed? Remove it first, otherwise the device may ask for passwords.",
+        ));
+    }
 
     let mut top = Dictionary::new();
     top.insert("PayloadContent".into(), Plist::Array(content));

@@ -7,6 +7,10 @@ pub(super) const DE: &[(&str, &str)] = &[
         "Draft, not yet published",
         "Entwurf, noch nicht veröffentlicht",
     ),
+    (
+        "Is an older version of this profile installed? Remove it first, otherwise the device may ask for passwords.",
+        "Ist eine ältere Version dieses Profils installiert? Lösche sie zuerst, sonst fragt das Gerät womöglich nach Passwörtern.",
+    ),
     ("(Content)", "(Inhalt)"),
     (
         "(XML, stored encrypted)",

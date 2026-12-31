@@ -320,3 +320,35 @@ async fn token_needs_a_name() {
         assert_eq!(body["fields"][0]["field"], "name");
     }
 }
+
+#[tokio::test]
+async fn account_profiles_ask_to_remove_the_old_version_first() {
+    const PAGE: &str = "Is an older version already installed?";
+    const FILE: &str = "Remove it first, otherwise the device may ask for passwords.";
+    const REPLACES: &str = "it replaces the old one";
+    let dav = |kind: &str| json!({ "kind": kind, "fields": { "host": "dav.example.org", "username": "robin" }, "secrets": { "password": PASSWORD } });
+    let wifi = json!({ "kind": "wifi", "fields": { "ssid": "Home" }, "secrets": { "password": PASSWORD } });
+    let portal = setup().await;
+    for (payloads, warned, network) in [
+        (vec![mail(PASSWORD)], true, false),
+        (vec![dav("caldav")], true, false),
+        (vec![dav("carddav"), wifi.clone()], true, true),
+        (vec![wifi], false, false),
+    ] {
+        let id = portal.new_profile("Home").await;
+        for payload in payloads {
+            let path = format!("/api/profiles/{id}/payloads");
+            portal.ok(Method::POST, &path, Some(payload)).await;
+        }
+        let path = format!("/api/profiles/{id}/publish");
+        portal.ok(Method::POST, &path, Some(json!({}))).await;
+        let (_, page) = new_link(&portal, id, false).await;
+        let (_, html) = device(&portal, &page).await;
+        assert_eq!(html.contains(PAGE), warned);
+        assert_eq!(html.contains(REPLACES), !warned);
+        assert_eq!(html.contains("Its Wi-Fi and VPN are gone"), network);
+        assert!(!html.contains(PASSWORD));
+        let (_, file) = device(&portal, &format!("{page}/profile.mobileconfig")).await;
+        assert_eq!(file.contains(FILE), warned);
+    }
+}

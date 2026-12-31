@@ -20,6 +20,7 @@ use crate::{
     i18n::{self, t, tf},
     payloads::FieldError,
     profiles::{self, VersionFile},
+    render,
     session::{self, CurrentUser},
     variants,
 };
@@ -483,11 +484,40 @@ async fn landing(State(state): State<AppState>, Path(token): Path<String>) -> Re
         String::new()
     };
     let date = i18n::date(link.file.published_at);
+    let content = plist::from_bytes::<plist::Dictionary>(&link.file.bytes)
+        .ok()
+        .and_then(|mut root| root.remove("PayloadContent")?.into_array())
+        .unwrap_or_default();
+    let remove_first = render::remove_old_first(&content);
+    let warning = if remove_first {
+        let network = render::has_type(&content, |kind| {
+            kind == "com.apple.wifi.managed" || kind.starts_with("com.apple.vpn.managed")
+        });
+        format!(
+            "<div class=\"note\"><h2>{}</h2>\n<p>{}{}</p></div>\n",
+            t("Is an older version already installed?"),
+            t(
+                "Remove it first: Settings, General, “VPN &amp; Device Management”, choose the profile, “Remove Profile”. Otherwise the device may ask for the passwords of the accounts."
+            ),
+            if network {
+                format!(
+                    " {}",
+                    t(
+                        "Its Wi-Fi and VPN are gone until the new version is installed, so make sure that you can open this page without them."
+                    )
+                )
+            } else {
+                String::new()
+            },
+        )
+    } else {
+        String::new()
+    };
     let body = format!(
         r#"<h1>{name}</h1>
 <p class="muted">{variant}{version}</p>
 <p>{intro}</p>
-<a class="button" href="/p/{token}/profile.mobileconfig">{button}</a>
+{warning}<a class="button" href="/p/{token}/profile.mobileconfig">{button}</a>
 <ol>
 <li>{step1}</li>
 <li>{step2}</li>
@@ -523,7 +553,11 @@ async fn landing(State(state): State<AppState>, Path(token): Path<String>) -> Re
         note2 = t(
             "If “Stolen Device Protection” is turned on, iOS requires a one-hour wait outside familiar locations."
         ),
-        note3 = t("To update later, simply download the profile again; it replaces the old one."),
+        note3 = if remove_first {
+            ""
+        } else {
+            t("To update later, simply download the profile again; it replaces the old one.")
+        },
         remaining = remaining(link.expires_at),
     );
     page(StatusCode::OK, &link.file.profile_name, &body)

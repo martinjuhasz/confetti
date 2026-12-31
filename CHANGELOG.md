@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.2
+
+- Profiles with mail, calendar or contacts accounts now tell you to remove an older version from the device before
+  installing: on the install page, on the page “Publish”, and in the description that iOS shows. When installed over
+  the old version, iOS may drop the passwords although the new one contains them. The description changes with the
+  next version you publish.
+
 ## 0.12.1
 
 - “Fetch icon from URL” prefers an opaque maskable icon from the web app manifest to the touch icon, as Safari

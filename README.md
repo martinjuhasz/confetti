@@ -109,6 +109,9 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
   not need to be reachable from the internet; a device on your LAN or VPN is enough.
 - With “Stolen Device Protection” turned on, iOS may make you wait an hour before it installs a profile. Give the
   link enough time.
+- Before you install a new version of a profile with mail, calendar or contacts accounts, remove the old one from the
+  device. When installed over it, iOS 27.2.1 dropped the passwords of calendars and contacts and asked for them.
+  The install page and the profile itself say so.
 - Profiles are delivered unsigned; iOS shows them as “Not Signed” and installs them all the same. Signing is on
   the [roadmap](ROADMAP.md).
 - A password in a profile is stored on the device like one you typed in. An app-specific password per device or

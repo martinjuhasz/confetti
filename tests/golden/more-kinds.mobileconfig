@@ -1031,7 +1031,9 @@ Endpoint = wg.example.org:51820
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>Version 1 of 2026-12-29</string>
+	<string>Version 1 of 2026-12-29
+
+Is an older version of this profile installed? Remove it first, otherwise the device may ask for passwords.</string>
 	<key>PayloadDisplayName</key>
 	<string>Example Office</string>
 	<key>PayloadIdentifier</key>

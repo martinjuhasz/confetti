@@ -20,6 +20,8 @@
 	const latest = $derived(profile.latest_version);
 	const nextVersion = $derived((latest ?? 0) + 1);
 	const canPublish = $derived(profile.payload_count > 0 && (profile.draft_dirty || latest === null));
+	/** Installed over an older version, iOS may drop the passwords of these accounts. */
+	const removeFirst = $derived(profile.payloads.some((p) => ['mail', 'caldav', 'carddav'].includes(p.kind)));
 	const hasVariants = $derived(profile.variables.length > 0);
 
 	let failure = $state('');
@@ -143,7 +145,7 @@
 					{#if latest === null}
 						{t('The draft has never been published. Only a version can be downloaded to a device.')}
 					{:else}
-						{t('The draft differs from version {current}. Publishing creates version {next}; it replaces the old one on the device as soon as somebody opens the link again.', { current: latest, next: nextVersion })}
+						{t('The draft differs from version {current}. Publishing creates version {next}; from then on the links deliver it.', { current: latest, next: nextVersion })}
 					{/if}
 				</p>
 				<div class="panel">
@@ -188,6 +190,10 @@
 				</div>
 			{/if}
 		</section>
+
+		{#if removeFirst}
+			<p class="note">{t('This profile contains mail, calendar or contacts accounts. If an older version is installed on the device, remove it there before installing. Otherwise iOS may ask for the passwords.')}</p>
+		{/if}
 
 		<LinksCard profileId={profile.id} published={latest !== null} {hasVariants} variants={profile.variants} />
 
