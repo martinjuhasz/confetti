@@ -1,4 +1,5 @@
-//! Further kinds that iOS accepts without MDM and without supervision (schema as of December 2026).
+//! Further kinds that iOS 27 accepts without MDM and without supervision (schema as of December 2026).
+//! Nothing that Apple marks as deprecated or announces to require supervision belongs here.
 
 use serde_json::json;
 
@@ -412,13 +413,16 @@ pub(super) fn kinds() -> Vec<Kind> {
             category: "Network",
             group: "network",
             notice: Some(
-                "Applies to the whole device unless a VPN sets its own DNS servers. \
-                 Apple marked this kind as deprecated with iOS 27; it still works.",
+                "Needs iOS 27 or later. Applies to the whole device unless a VPN sets its own DNS servers.",
             ),
-            summary: "protocol",
-            payload_type: "com.apple.dnsSettings.managed",
+            summary: "name",
+            payload_type: "com.apple.configuration.network.dns-settings",
             fixed: vec![],
             fields: vec![
+                Field::text("name", "Name")
+                    .plist("VisibleName")
+                    .required()
+                    .help("Shown on the device in the DNS settings."),
                 Field::select(
                     "protocol",
                     "Protocol",
@@ -442,6 +446,11 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::list("match_domains", "Only for these domains", Format::Host)
                     .plist("DNSSettings.SupplementalMatchDomains")
                     .help("One per line. Leave empty to use the server for all queries."),
+                Field::list("exclude_ssids", "Except in these Wi-Fi networks", Format::Plain)
+                    .help("One SSID per line. In these networks the device uses the DNS server of the network, for example at home."),
+                Field::bool("failover", "Fall back to the DNS server of the network", false)
+                    .plist("DNSSettings.AllowFailover")
+                    .help("Used when the encrypted server cannot be reached. Queries are then not encrypted."),
             ],
         },
         Kind {
@@ -479,34 +488,33 @@ pub(super) fn kinds() -> Vec<Kind> {
             category: "Device",
             group: "device",
             notice: Some(
-                "If the current passcode does not meet the rules, the device asks for a new one after installation. \
-                 Apple marked this kind as deprecated with iOS 27; it still works.",
+                "The device requires a passcode as long as the profile is installed. \
+                 If the current one does not meet the rules, the device asks for a new one after installation.",
             ),
-            summary: "force",
-            payload_type: "com.apple.mobiledevice.passwordpolicy",
-            fixed: vec![],
+            summary: "min_length",
+            payload_type: "com.apple.configuration.passcode.settings",
+            fixed: vec![("RequirePasscode", json!(true))],
             fields: vec![
-                Field::bool("force", "Require passcode", true).plist("forcePIN"),
-                Field::bool("simple", "Allow simple passcodes (1234, 1111)", true)
-                    .plist("allowSimple"),
+                Field::bool("complex", "Forbid simple passcodes (1234, 1111)", false)
+                    .plist("RequireComplexPasscode"),
                 Field::bool("alphanumeric", "Require letters and digits", false)
-                    .plist("requireAlphanumeric"),
-                Field::number("min_length", "Minimum length", 0, 16).plist("minLength"),
+                    .plist("RequireAlphanumericPasscode"),
+                Field::number("min_length", "Minimum length", 0, 16).plist("MinimumLength"),
                 Field::number("min_complex", "Minimum number of special characters", 0, 4)
-                    .plist("minComplexChars"),
+                    .plist("MinimumComplexCharacters"),
                 Field::number("max_inactivity", "Auto-lock after at most (minutes)", 0, 15)
-                    .plist("maxInactivity")
+                    .plist("MaximumInactivityInMinutes")
                     .group("Lock"),
                 Field::number("grace", "Unlock without passcode for at most (minutes)", 0, 240)
-                    .plist("maxGracePeriod"),
+                    .plist("MaximumGracePeriodInMinutes"),
                 Field::number("max_failed", "Failed attempts before the device is erased", 2, 11)
-                    .plist("maxFailedAttempts")
+                    .plist("MaximumFailedAttempts")
                     .help("Leave empty so that nothing is erased."),
                 Field::number("max_age", "Change passcode after (days)", 1, 730)
-                    .plist("maxPINAgeInDays")
+                    .plist("MaximumPasscodeAgeInDays")
                     .group("Rotation"),
                 Field::number("history", "Do not reuse recent passcodes (count)", 1, 50)
-                    .plist("pinHistory"),
+                    .plist("PasscodeReuseLimit"),
             ],
         },
         Kind {
@@ -518,16 +526,11 @@ pub(super) fn kinds() -> Vec<Kind> {
                 "Only the part that also applies without supervision. A cleared checkbox blocks the feature \
                  for as long as the profile is installed.",
             ),
-            summary: "allowCamera",
+            summary: "allowScreenShot",
             payload_type: "com.apple.applicationaccess",
             fixed: vec![],
             fields: vec![
-                restriction("allowCamera", "Allow use of camera").group("Device"),
-                restriction("allowScreenShot", "Allow screenshots and screen recording"),
-                restriction("allowFingerprintForUnlock", "Allow Face ID or Touch ID to unlock device"),
-                restriction("allowAutoUnlock", "Allow auto unlock with Apple Watch"),
-                restriction("allowActivityContinuation", "Allow Handoff"),
-                restriction("allowInAppPurchases", "Allow in-app purchases"),
+                restriction("allowScreenShot", "Allow screenshots and screen recording").group("Device"),
                 restriction("allowEnterpriseAppTrust", "Allow trusting new enterprise app authors"),
                 restriction("allowUntrustedTLSPrompt", "Allow users to accept untrusted TLS certificates")
                     .help("When cleared, the device rejects such connections without asking."),
@@ -535,38 +538,13 @@ pub(super) fn kinds() -> Vec<Kind> {
                 restriction("allowLockScreenNotificationsView", "Show Notification Center in Lock Screen"),
                 restriction("allowLockScreenTodayView", "Show Today view in Lock Screen"),
                 restriction("allowPassbookWhileLocked", "Allow Wallet while locked"),
-                restriction("allowCloudBackup", "Allow iCloud Backup").group("iCloud"),
-                restriction("allowCloudKeychainSync", "Allow iCloud Keychain"),
-                restriction("allowCloudPhotoLibrary", "Allow iCloud Photos"),
-                restriction("allowSharedStream", "Allow Shared Albums"),
                 restriction("allowDiagnosticSubmission", "Allow sending diagnostic and usage data to Apple").group("Privacy"),
                 restriction("allowApplePersonalizedAdvertising", "Allow personalized ads delivered by Apple"),
-                restriction("allowSpotlightInternetResults", "Allow Siri Suggestions from the internet"),
-                restriction("allowGlobalBackgroundFetchWhenRoaming", "Allow automatic sync while roaming"),
                 force("forceLimitAdTracking", "Force limited ad tracking"),
                 force("forceEncryptedBackup", "Force encrypted backups"),
                 force("forceWatchWristDetection", "Force Apple Watch wrist detection"),
                 force("forceAirPlayOutgoingRequestsPairingPassword", "Require pairing password for outgoing AirPlay requests"),
-                restriction("safariAllowJavaScript", "Enable JavaScript").group("Safari"),
-                restriction("safariAllowPopups", "Allow pop-ups"),
-                force("safariForceFraudWarning", "Force fraud warning"),
-                Field::select(
-                    "ratingApps",
-                    "Allowed app ratings up to",
-                    &[
-                        ("1000", "All"),
-                        ("600", "17+"),
-                        ("300", "12+"),
-                        ("200", "9+"),
-                        ("100", "4+"),
-                        ("0", "Don’t allow apps"),
-                    ],
-                    "1000",
-                )
-                .plist("ratingApps")
-                .encode(Encode::Int)
-                .group("Media content"),
-                restriction("allowBookstoreErotica", "Allow explicit sexual content in Apple Books"),
+                force("safariForceFraudWarning", "Force fraud warning").group("Safari"),
             ],
         },
         Kind {
@@ -584,7 +562,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     "Font file",
                     Input::File {
                         format: FileFormat::Font,
-                        accept: ".ttf,.otf,.ttc",
+                        accept: ".ttf,.otf",
                         max_bytes: 1024 * 1024,
                         secret: false,
                     },

@@ -624,10 +624,7 @@ fn golden_more_kinds() {
         .fields
         .iter()
         .map(|f| (f.key.to_owned(), f.default.clone().unwrap()))
-        .chain([
-            ("allowCamera".to_owned(), json!(false)),
-            ("ratingApps".to_owned(), json!("300")),
-        ])
+        .chain([("allowScreenShot".to_owned(), json!(false))])
         .collect();
     let snapshot = Snapshot {
         name: "Example Office".into(),
@@ -740,15 +737,15 @@ fn golden_more_kinds() {
                 14,
                 "dns",
                 json!({
-                    "protocol": "HTTPS", "server_url": "https://dns.example.org/dns-query",
-                    "addresses": ["192.0.2.53", "2001:db8::53"]
+                    "name": "Example DNS", "protocol": "HTTPS", "server_url": "https://dns.example.org/dns-query",
+                    "addresses": ["192.0.2.53", "2001:db8::53"], "exclude_ssids": ["Home Wi-Fi"], "failover": true
                 }),
                 &[],
             ),
             payload(
                 15,
                 "dns",
-                json!({ "protocol": "TLS", "server_name": "dns.example.org", "match_domains": ["example.org"] }),
+                json!({ "name": "Office DNS", "protocol": "TLS", "server_name": "dns.example.org", "match_domains": ["example.org"], "failover": false }),
                 &[],
             ),
             payload(
@@ -760,7 +757,7 @@ fn golden_more_kinds() {
             payload(
                 17,
                 "passcode",
-                json!({ "force": true, "simple": false, "alphanumeric": false, "min_length": 6, "max_inactivity": 5, "max_failed": 10 }),
+                json!({ "complex": true, "alphanumeric": false, "min_length": 6, "max_inactivity": 5, "max_failed": 10 }),
                 &[],
             ),
             payload(18, "restrictions", Value::Object(restrictions), &[]),

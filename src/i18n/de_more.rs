@@ -106,8 +106,32 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Configuration", "Konfiguration"),
     ("Encrypted DNS", "Verschlüsseltes DNS"),
     (
-        "Applies to the whole device unless a VPN sets its own DNS servers. Apple marked this kind as deprecated with iOS 27; it still works.",
-        "Gilt für das ganze Gerät, solange kein VPN eigene DNS-Server vorgibt. Apple hat diese Art mit iOS 27 als veraltet gekennzeichnet; sie wirkt weiterhin.",
+        "Needs iOS 27 or later. Applies to the whole device unless a VPN sets its own DNS servers.",
+        "Braucht mindestens iOS 27. Gilt für das ganze Gerät, solange kein VPN eigene DNS-Server vorgibt.",
+    ),
+    (
+        "Shown on the device in the DNS settings.",
+        "Steht auf dem Gerät in den DNS-Einstellungen.",
+    ),
+    (
+        "One SSID per line. In these networks the device uses the DNS server of the network, for example at home.",
+        "Eine SSID je Zeile. In diesen Netzen nutzt das Gerät den DNS-Server des Netzes, zum Beispiel zu Hause.",
+    ),
+    (
+        "Fall back to the DNS server of the network",
+        "Auf den DNS-Server des Netzes ausweichen",
+    ),
+    (
+        "Used when the encrypted server cannot be reached. Queries are then not encrypted.",
+        "Greift, wenn der verschlüsselte Server nicht erreichbar ist. Die Anfragen sind dann nicht verschlüsselt.",
+    ),
+    (
+        "The device requires a passcode as long as the profile is installed. If the current one does not meet the rules, the device asks for a new one after installation.",
+        "Das Gerät verlangt einen Code, solange das Profil installiert ist. Erfüllt der jetzige die Regeln nicht, verlangt es nach der Installation einen neuen.",
+    ),
+    (
+        "Forbid simple passcodes (1234, 1111)",
+        "Einfache Codes verbieten (1234, 1111)",
     ),
     ("DNS over HTTPS", "DNS über HTTPS"),
     ("DNS over TLS", "DNS über TLS"),
@@ -136,15 +160,6 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Proxy server", "Proxy-Server"),
     ("Proxy port", "Proxy-Port"),
     ("Passcode policy", "Code-Richtlinie"),
-    (
-        "If the current passcode does not meet the rules, the device asks for a new one after installation. Apple marked this kind as deprecated with iOS 27; it still works.",
-        "Erfüllt der jetzige Code die Regeln nicht, verlangt das Gerät nach der Installation einen neuen. Apple hat diese Art mit iOS 27 als veraltet gekennzeichnet; sie wirkt weiterhin.",
-    ),
-    ("Require passcode", "Code verlangen"),
-    (
-        "Allow simple passcodes (1234, 1111)",
-        "Einfache Codes erlauben (1234, 1111)",
-    ),
     (
         "Require letters and digits",
         "Buchstaben und Ziffern verlangen",
@@ -185,16 +200,6 @@ pub(super) const DE: &[(&str, &str)] = &[
         "Bildschirmfotos und Bildschirmaufnahmen",
     ),
     (
-        "Allow Face ID or Touch ID to unlock device",
-        "Entsperren mit Face ID oder Touch ID",
-    ),
-    (
-        "Allow auto unlock with Apple Watch",
-        "Automatisches Entsperren mit der Apple Watch",
-    ),
-    ("Allow Handoff", "Handoff"),
-    ("Allow in-app purchases", "In-App-Käufe"),
-    (
         "Allow trusting new enterprise app authors",
         "Firmen-Apps vertrauen",
     ),
@@ -211,10 +216,6 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Show Notification Center in Lock Screen", "Mitteilungen"),
     ("Show Today view in Lock Screen", "Heute-Ansicht"),
     ("Allow Wallet while locked", "Wallet"),
-    ("Allow iCloud Backup", "iCloud-Backup"),
-    ("Allow iCloud Keychain", "iCloud-Schlüsselbund"),
-    ("Allow iCloud Photos", "iCloud-Fotos"),
-    ("Allow Shared Albums", "Geteilte Alben"),
     (
         "Allow sending diagnostic and usage data to Apple",
         "Diagnosedaten an Apple senden",
@@ -223,14 +224,6 @@ pub(super) const DE: &[(&str, &str)] = &[
     (
         "Allow personalized ads delivered by Apple",
         "Personalisierte Werbung von Apple",
-    ),
-    (
-        "Allow Siri Suggestions from the internet",
-        "Siri-Vorschläge aus dem Internet",
-    ),
-    (
-        "Allow automatic sync while roaming",
-        "Hintergrundabgleich im Ausland",
     ),
     ("Force limited ad tracking", "Werbe-Tracking begrenzen"),
     (
@@ -245,16 +238,7 @@ pub(super) const DE: &[(&str, &str)] = &[
         "Require pairing password for outgoing AirPlay requests",
         "AirPlay nur mit Kopplungscode",
     ),
-    ("Enable JavaScript", "JavaScript"),
-    ("Allow pop-ups", "Pop-ups"),
     ("Force fraud warning", "Betrugswarnung erzwingen"),
-    ("Allowed app ratings up to", "Apps bis Altersfreigabe"),
-    ("Don’t allow apps", "Keine Apps"),
-    ("Media content", "Inhalte"),
-    (
-        "Allow explicit sexual content in Apple Books",
-        "Erotische Bücher im Book Store",
-    ),
     ("Font file", "Schriftdatei"),
     (
         "TrueType or OpenType, at most 1 MB. One payload per font style.",
@@ -332,7 +316,6 @@ pub(super) const DE: &[(&str, &str)] = &[
     ("Connection", "Verbindung"),
     ("Lock", "Sperre"),
     ("Rotation", "Wechsel"),
-    ("Allow use of camera", "Kamera"),
     ("Font", "Schrift"),
     ("Path", "Pfad"),
     ("Content", "Inhalt"),

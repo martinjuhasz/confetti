@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
+    declarations,
     i18n::{self, t, tf},
     payloads::{self, Encode, Input},
 };
@@ -278,33 +279,19 @@ fn render_payload(
                 insert_path(&mut dict, "IKEv2.ExtendedAuthEnabled", 1.into());
             }
             if fields.get("on_demand") == Some(&Value::Bool(true)) {
-                let mut rules = Vec::new();
-                if let Some(ssids) = fields
-                    .get("on_demand_exclude_ssids")
-                    .and_then(Value::as_array)
-                {
-                    let list: Vec<Plist> = ssids
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(|s| Plist::String(s.into()))
-                        .collect();
-                    if !list.is_empty() {
-                        let mut exclude = Dictionary::new();
-                        exclude.insert("Action".into(), "Disconnect".into());
-                        exclude.insert("InterfaceTypeMatch".into(), "WiFi".into());
-                        exclude.insert("SSIDMatch".into(), Plist::Array(list));
-                        rules.push(Plist::Dictionary(exclude));
-                    }
-                }
-                let mut rule = Dictionary::new();
-                rule.insert("Action".into(), "Connect".into());
-                rules.push(Plist::Dictionary(rule));
                 insert_path(&mut dict, &format!("{section}.OnDemandEnabled"), 1.into());
                 insert_path(
                     &mut dict,
                     &format!("{section}.OnDemandRules"),
-                    Plist::Array(rules),
+                    on_demand_rules(texts(fields, "on_demand_exclude_ssids")),
                 );
+            }
+        }
+        "dns" => {
+            // Without rules the settings always apply.
+            let ssids = texts(fields, "exclude_ssids");
+            if !ssids.is_empty() {
+                dict.insert("OnDemandRules".into(), on_demand_rules(ssids));
             }
         }
         "certificate" | "identity" => {
@@ -318,7 +305,45 @@ fn render_payload(
         }
         _ => {}
     }
+    if let Some(declaration) = kind.declaration() {
+        let (meta, settings) = dict
+            .into_iter()
+            .partition(|(key, _)| key.starts_with("Payload"));
+        dict = meta;
+        let readable = matches!(secrets, Secrets::Redacted);
+        dict.insert(
+            "Declarations".into(),
+            declarations::wrap(declaration, &payload.uuid, settings, readable),
+        );
+    }
     Ok(dict)
+}
+
+/// The entries of a list field.
+fn texts(fields: &Map<String, Value>, key: &str) -> Vec<Plist> {
+    let items = fields.get(key).and_then(Value::as_array);
+    items
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|s| Plist::String(s.into()))
+        .collect()
+}
+
+/// On everywhere except in the named Wi-Fi networks.
+fn on_demand_rules(except_ssids: Vec<Plist>) -> Plist {
+    let mut rules = Vec::new();
+    if !except_ssids.is_empty() {
+        let mut exclude = Dictionary::new();
+        exclude.insert("Action".into(), "Disconnect".into());
+        exclude.insert("InterfaceTypeMatch".into(), "WiFi".into());
+        exclude.insert("SSIDMatch".into(), Plist::Array(except_ssids));
+        rules.push(Plist::Dictionary(exclude));
+    }
+    let mut rule = Dictionary::new();
+    rule.insert("Action".into(), "Connect".into());
+    rules.push(Plist::Dictionary(rule));
+    Plist::Array(rules)
 }
 
 /// Fills the values of a variant into a finished profile: wherever it says `{{name}}`.
@@ -331,7 +356,8 @@ pub fn substitute(profile: &[u8], values: &HashMap<String, String>) -> Result<Ve
                 if let Ok(text) = std::str::from_utf8(bytes)
                     && text.contains("{{")
                 {
-                    *bytes = payloads::fill(text, values).into_bytes();
+                    *bytes = declarations::fill(text, values)
+                        .unwrap_or_else(|| payloads::fill(text, values).into_bytes());
                 }
             }
             Plist::Array(items) => items.iter_mut().for_each(|v| walk(v, values)),

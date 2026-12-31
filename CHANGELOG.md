@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.0
+
+- conf:etti now targets iOS 27. What Apple marks there as deprecated, or as reserved for supervised devices in the
+  future, is gone or has been replaced by its successor.
+- **Breaking:** encrypted DNS and the passcode policy are written as declarations (`com.apple.declarations`) instead
+  of the deprecated payloads. DNS settings need iOS 27. There is no migration: delete DNS and passcode payloads of
+  existing drafts and create them again. Older profile files with these payloads are imported as XML.
+- Encrypted DNS can exclude Wi-Fi networks (`exclude_ssids`), fall back to the DNS server of the network
+  (`failover`), and has a `name` that the device shows.
+- The passcode policy always requires a passcode; `force` is gone, and `simple` became `complex` with the opposite
+  meaning.
+- **Breaking:** 15 restrictions are gone: camera, unlocking with Face ID or Touch ID, unlocking with Apple Watch,
+  Handoff, in-app purchases, iCloud Backup, iCloud Keychain, iCloud Photos, Shared Albums, Siri Suggestions from
+  the internet, sync while roaming, JavaScript and pop-ups in Safari, app ratings and explicit books.
+- Font collections (`.ttc`) are no longer accepted, because iOS does not support them in a profile.
+
 ## 0.11.1
 
 - A mail account with “Same password as for incoming mail” no longer asks for the password after installation. iOS

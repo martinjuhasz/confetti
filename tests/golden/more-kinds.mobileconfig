@@ -425,7 +425,7 @@ Endpoint = wg.example.org:51820
 		</dict>
 		<dict>
 			<key>PayloadType</key>
-			<string>com.apple.dnsSettings.managed</string>
+			<string>com.apple.declarations</string>
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
@@ -433,23 +433,33 @@ Endpoint = wg.example.org:51820
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000114</string>
 			<key>PayloadDisplayName</key>
-			<string>Encrypted DNS: HTTPS</string>
-			<key>DNSSettings</key>
-			<dict>
-				<key>DNSProtocol</key>
-				<string>HTTPS</string>
-				<key>ServerURL</key>
-				<string>https://dns.example.org/dns-query</string>
-				<key>ServerAddresses</key>
-				<array>
-					<string>192.0.2.53</string>
-					<string>2001:db8::53</string>
-				</array>
-			</dict>
+			<string>Encrypted DNS: Example DNS</string>
+			<key>Declarations</key>
+			<array>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE0
+				LmFjdGl2YXRpb24iLCJQYXlsb2FkIjp7IlN0YW5kYXJkQ29uZmlndXJhdGlvbnMiOlsi
+				MDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE0LmNvbmZpZ3VyYXRpb24i
+				XX0sIlNlcnZlclRva2VuIjoiNmI4NDg1ZGI5NjhkYzA1NDk3NDAzYTUyMmFlZTdkZmQi
+				LCJUeXBlIjoiY29tLmFwcGxlLmFjdGl2YXRpb24uc2ltcGxlIn0=
+				</data>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE0
+				LmNvbmZpZ3VyYXRpb24iLCJQYXlsb2FkIjp7IkROU1NldHRpbmdzIjp7IkFsbG93RmFp
+				bG92ZXIiOnRydWUsIkROU1Byb3RvY29sIjoiSFRUUFMiLCJTZXJ2ZXJBZGRyZXNzZXMi
+				OlsiMTkyLjAuMi41MyIsIjIwMDE6ZGI4Ojo1MyJdLCJTZXJ2ZXJVUkwiOiJodHRwczov
+				L2Rucy5leGFtcGxlLm9yZy9kbnMtcXVlcnkifSwiT25EZW1hbmRSdWxlcyI6W3siQWN0
+				aW9uIjoiRGlzY29ubmVjdCIsIkludGVyZmFjZVR5cGVNYXRjaCI6IldpRmkiLCJTU0lE
+				TWF0Y2giOlsiSG9tZSBXaS1GaSJdfSx7IkFjdGlvbiI6IkNvbm5lY3QifV0sIlZpc2li
+				bGVOYW1lIjoiRXhhbXBsZSBETlMifSwiU2VydmVyVG9rZW4iOiIwYTk3NzAzOWFhMWI5
+				NjVjMzAzMzdiODVkMTBjOWFkMCIsIlR5cGUiOiJjb20uYXBwbGUuY29uZmlndXJhdGlv
+				bi5uZXR3b3JrLmRucy1zZXR0aW5ncyJ9
+				</data>
+			</array>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
-			<string>com.apple.dnsSettings.managed</string>
+			<string>com.apple.declarations</string>
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
@@ -457,18 +467,26 @@ Endpoint = wg.example.org:51820
 			<key>PayloadUUID</key>
 			<string>00000000-0000-4000-8000-000000000115</string>
 			<key>PayloadDisplayName</key>
-			<string>Encrypted DNS: TLS</string>
-			<key>DNSSettings</key>
-			<dict>
-				<key>DNSProtocol</key>
-				<string>TLS</string>
-				<key>ServerName</key>
-				<string>dns.example.org</string>
-				<key>SupplementalMatchDomains</key>
-				<array>
-					<string>example.org</string>
-				</array>
-			</dict>
+			<string>Encrypted DNS: Office DNS</string>
+			<key>Declarations</key>
+			<array>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE1
+				LmFjdGl2YXRpb24iLCJQYXlsb2FkIjp7IlN0YW5kYXJkQ29uZmlndXJhdGlvbnMiOlsi
+				MDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE1LmNvbmZpZ3VyYXRpb24i
+				XX0sIlNlcnZlclRva2VuIjoiOWM5NGZkNmVhYTdmOTgxNGE0NTg0MzI2MGNiZmE0Y2Ui
+				LCJUeXBlIjoiY29tLmFwcGxlLmFjdGl2YXRpb24uc2ltcGxlIn0=
+				</data>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE1
+				LmNvbmZpZ3VyYXRpb24iLCJQYXlsb2FkIjp7IkROU1NldHRpbmdzIjp7IkFsbG93RmFp
+				bG92ZXIiOmZhbHNlLCJETlNQcm90b2NvbCI6IlRMUyIsIlNlcnZlck5hbWUiOiJkbnMu
+				ZXhhbXBsZS5vcmciLCJTdXBwbGVtZW50YWxNYXRjaERvbWFpbnMiOlsiZXhhbXBsZS5v
+				cmciXX0sIlZpc2libGVOYW1lIjoiT2ZmaWNlIEROUyJ9LCJTZXJ2ZXJUb2tlbiI6IjBl
+				YWRjYzk2ZmE5YTA5YmRjZWRkYjYwMmRhYjgzMWQ1IiwiVHlwZSI6ImNvbS5hcHBsZS5j
+				b25maWd1cmF0aW9uLm5ldHdvcmsuZG5zLXNldHRpbmdzIn0=
+				</data>
+			</array>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -501,7 +519,7 @@ Endpoint = wg.example.org:51820
 		</dict>
 		<dict>
 			<key>PayloadType</key>
-			<string>com.apple.mobiledevice.passwordpolicy</string>
+			<string>com.apple.declarations</string>
 			<key>PayloadVersion</key>
 			<integer>1</integer>
 			<key>PayloadIdentifier</key>
@@ -510,18 +528,25 @@ Endpoint = wg.example.org:51820
 			<string>00000000-0000-4000-8000-000000000117</string>
 			<key>PayloadDisplayName</key>
 			<string>Passcode policy</string>
-			<key>forcePIN</key>
-			<true/>
-			<key>allowSimple</key>
-			<false/>
-			<key>requireAlphanumeric</key>
-			<false/>
-			<key>minLength</key>
-			<integer>6</integer>
-			<key>maxInactivity</key>
-			<integer>5</integer>
-			<key>maxFailedAttempts</key>
-			<integer>10</integer>
+			<key>Declarations</key>
+			<array>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE3
+				LmFjdGl2YXRpb24iLCJQYXlsb2FkIjp7IlN0YW5kYXJkQ29uZmlndXJhdGlvbnMiOlsi
+				MDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE3LmNvbmZpZ3VyYXRpb24i
+				XX0sIlNlcnZlclRva2VuIjoiNGY5YTkxY2U2OGI1NTE1MDZiYTIyNjc2YWY1ZWM3NzQi
+				LCJUeXBlIjoiY29tLmFwcGxlLmFjdGl2YXRpb24uc2ltcGxlIn0=
+				</data>
+				<data>
+				eyJJZGVudGlmaWVyIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMTE3
+				LmNvbmZpZ3VyYXRpb24iLCJQYXlsb2FkIjp7Ik1heGltdW1GYWlsZWRBdHRlbXB0cyI6
+				MTAsIk1heGltdW1JbmFjdGl2aXR5SW5NaW51dGVzIjo1LCJNaW5pbXVtTGVuZ3RoIjo2
+				LCJSZXF1aXJlQWxwaGFudW1lcmljUGFzc2NvZGUiOmZhbHNlLCJSZXF1aXJlQ29tcGxl
+				eFBhc3Njb2RlIjp0cnVlLCJSZXF1aXJlUGFzc2NvZGUiOnRydWV9LCJTZXJ2ZXJUb2tl
+				biI6IjgxMDBkYjRjMGU3ODc2ZTQ3NDFkM2IxMDI0ZDljZWJjIiwiVHlwZSI6ImNvbS5h
+				cHBsZS5jb25maWd1cmF0aW9uLnBhc3Njb2RlLnNldHRpbmdzIn0=
+				</data>
+			</array>
 		</dict>
 		<dict>
 			<key>PayloadType</key>
@@ -534,18 +559,8 @@ Endpoint = wg.example.org:51820
 			<string>00000000-0000-4000-8000-000000000118</string>
 			<key>PayloadDisplayName</key>
 			<string>Restrictions</string>
-			<key>allowCamera</key>
-			<false/>
 			<key>allowScreenShot</key>
-			<true/>
-			<key>allowFingerprintForUnlock</key>
-			<true/>
-			<key>allowAutoUnlock</key>
-			<true/>
-			<key>allowActivityContinuation</key>
-			<true/>
-			<key>allowInAppPurchases</key>
-			<true/>
+			<false/>
 			<key>allowEnterpriseAppTrust</key>
 			<true/>
 			<key>allowUntrustedTLSPrompt</key>
@@ -558,21 +573,9 @@ Endpoint = wg.example.org:51820
 			<true/>
 			<key>allowPassbookWhileLocked</key>
 			<true/>
-			<key>allowCloudBackup</key>
-			<true/>
-			<key>allowCloudKeychainSync</key>
-			<true/>
-			<key>allowCloudPhotoLibrary</key>
-			<true/>
-			<key>allowSharedStream</key>
-			<true/>
 			<key>allowDiagnosticSubmission</key>
 			<true/>
 			<key>allowApplePersonalizedAdvertising</key>
-			<true/>
-			<key>allowSpotlightInternetResults</key>
-			<true/>
-			<key>allowGlobalBackgroundFetchWhenRoaming</key>
 			<true/>
 			<key>forceLimitAdTracking</key>
 			<false/>
@@ -582,16 +585,8 @@ Endpoint = wg.example.org:51820
 			<false/>
 			<key>forceAirPlayOutgoingRequestsPairingPassword</key>
 			<false/>
-			<key>safariAllowJavaScript</key>
-			<true/>
-			<key>safariAllowPopups</key>
-			<true/>
 			<key>safariForceFraudWarning</key>
 			<false/>
-			<key>ratingApps</key>
-			<integer>300</integer>
-			<key>allowBookstoreErotica</key>
-			<true/>
 		</dict>
 		<dict>
 			<key>PayloadType</key>

@@ -15,7 +15,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::i18n::{t, tf};
+use crate::{
+    declarations,
+    i18n::{t, tf},
+};
 
 mod more;
 
@@ -242,6 +245,7 @@ pub struct Kind {
     pub notice: Option<&'static str>,
     /// Key of the field whose value names the payload in lists and on the device.
     pub summary: &'static str,
+    /// For a kind that iOS takes as a declaration, the type of the declaration.
     #[serde(skip)]
     payload_type: &'static str,
     /// Fixed keys of the kind, paths as in `Field::plist`.
@@ -251,6 +255,13 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// Type of the declaration if iOS takes the kind as one; its fields then name keys of the declaration.
+    pub fn declaration(&self) -> Option<&'static str> {
+        self.payload_type
+            .starts_with(declarations::CONFIGURATION)
+            .then_some(self.payload_type)
+    }
+
     /// `PayloadType` in the profile. For a certificate it depends on the chosen role.
     pub fn payload_type<'a>(&'a self, fields: &'a Map<String, Value>) -> &'a str {
         if self.id == "certificate" || self.id == "raw" {
@@ -263,6 +274,8 @@ impl Kind {
                 .get(key)
                 .and_then(Value::as_str)
                 .unwrap_or(self.payload_type)
+        } else if self.declaration().is_some() {
+            declarations::PAYLOAD_TYPE
         } else {
             self.payload_type
         }
@@ -1064,7 +1077,7 @@ fn check_file(
         }
         FileFormat::Pkcs12 => bytes.first() == Some(&0x30),
         FileFormat::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        FileFormat::Font => [&b"\x00\x01\x00\x00"[..], b"OTTO", b"true", b"ttcf"]
+        FileFormat::Font => [&b"\x00\x01\x00\x00"[..], b"OTTO", b"true"]
             .iter()
             .any(|magic| bytes.starts_with(magic)),
     };
@@ -1189,7 +1202,7 @@ mod tests {
         let dns = kind("dns").unwrap();
         let ok = check(
             dns,
-            &obj(json!({ "protocol": "TLS", "server_name": "dns.example.org", "server_url": "has no effect",
+            &obj(json!({ "name": "DNS", "protocol": "TLS", "server_name": "dns.example.org", "server_url": "has no effect",
                          "addresses": " 192.0.2.1 \n\n192.0.2.1\n2001:db8::1 ", "match_domains": [] })),
             &Map::new(),
             &HashSet::new(),
@@ -1201,7 +1214,7 @@ mod tests {
         assert!(!ok.fields.contains_key("server_url"));
         let bad = check(
             dns,
-            &obj(json!({ "protocol": "TLS", "addresses": ["not a host!"] })),
+            &obj(json!({ "name": "DNS", "protocol": "TLS", "addresses": ["not a host!"] })),
             &Map::new(),
             &HashSet::new(),
         )

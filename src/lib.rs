@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod crypto;
 pub mod db;
+mod declarations;
 pub mod delivery;
 pub mod diff;
 pub mod error;

@@ -694,3 +694,61 @@ async fn the_runs_of_the_guide_work() {
     assert_eq!(status, StatusCode::OK);
     assert!(String::from_utf8_lossy(&bytes).contains(PASSWORD));
 }
+
+/// Placeholders inside a declaration: the JSON stays valid, and the device notices the change by the token.
+#[tokio::test]
+async fn variants_of_a_declaration() {
+    let portal = setup().await;
+    let id = portal.new_profile("DNS").await;
+    let path = format!("/api/profiles/{id}");
+    let payload = json!({ "kind": "dns", "fields": {
+        "name": "DNS of {{name}}", "protocol": "HTTPS", "server_url": "https://dns.example.org/{{name}}"
+    } });
+    portal
+        .ok(Method::POST, &format!("{path}/payloads"), Some(payload))
+        .await;
+    let variables = json!({ "variables": [{ "key": "name", "label": "Name" }] });
+    portal
+        .ok(Method::PUT, &format!("{path}/variables"), Some(variables))
+        .await;
+    let mut variants = Vec::new();
+    for name in ["Robin \"R\"", "Kim"] {
+        let body = json!({ "name": name, "values": { "name": name } });
+        let created = portal
+            .ok(Method::POST, &format!("{path}/variants"), Some(body))
+            .await;
+        let list = created["variants"].as_array().unwrap();
+        let variant = list.iter().find(|v| v["name"] == name).unwrap();
+        variants.push(variant["id"].as_i64().unwrap());
+    }
+
+    // The preview shows the declaration as text.
+    let preview = portal
+        .ok(Method::GET, &format!("{path}/preview"), None)
+        .await;
+    assert!(preview.to_string().contains("network.dns-settings"));
+
+    portal
+        .ok(Method::POST, &format!("{path}/publish"), Some(json!({})))
+        .await;
+    let mut tokens = Vec::new();
+    for (variant, name) in variants.iter().zip(["Robin \"R\"", "Kim"]) {
+        let (status, file) = text(
+            &portal,
+            &format!("{path}/versions/1/download?variant={variant}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{file}");
+        let profile = plist::from_bytes::<Plist>(file.as_bytes()).unwrap();
+        let payload = &profile.as_dictionary().unwrap()["PayloadContent"]
+            .as_array()
+            .unwrap()[0];
+        let declarations = payload.as_dictionary().unwrap()["Declarations"]
+            .as_array()
+            .unwrap();
+        let settings: Value = serde_json::from_slice(declarations[1].as_data().unwrap()).unwrap();
+        assert_eq!(settings["Payload"]["VisibleName"], format!("DNS of {name}"));
+        tokens.push(settings["ServerToken"].clone());
+    }
+    assert_ne!(tokens[0], tokens[1]);
+}

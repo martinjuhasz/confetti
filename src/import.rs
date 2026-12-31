@@ -17,6 +17,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     AppState, audit,
     crypto::new_uuid,
+    declarations,
     error::ApiError,
     i18n::{t, tf},
     payloads::{self, Encode, Field, FieldError, Input, Kind},
@@ -48,7 +49,7 @@ const DERIVED: &[&str] = &["SubCalAccountUseSSL"];
 /// Source: `default` in the `apple/device-management` schema, as of December 2026.
 fn absent_means_true(kind: &Kind, field: &Field) -> bool {
     let key = field.plist.unwrap_or("");
-    kind.id == "restrictions" && (key.starts_with("allow") || key.starts_with("safariAllow"))
+    kind.id == "restrictions" && key.starts_with("allow")
         || matches!(
             key,
             "AutoJoin"
@@ -56,7 +57,6 @@ fn absent_means_true(kind: &Kind, field: &Field) -> bool {
                 | "CalDAVUseSSL"
                 | "CardDAVUseSSL"
                 | "IsRemovable"
-                | "allowSimple"
                 | "EnableMail"
                 | "EnableContacts"
                 | "EnableCalendars"
@@ -134,6 +134,7 @@ fn leaves(value: &Plist, path: String, out: &mut HashMap<String, Plist>) {
 }
 
 fn kind_for(dict: &Dictionary) -> Option<&'static Kind> {
+    let dict = &declarations::unwrap(dict);
     let payload_type = dict.get("PayloadType")?.as_string()?;
     let text = |key: &str| dict.get(key).and_then(Plist::as_string);
     let id = match payload_type {
@@ -150,9 +151,10 @@ fn kind_for(dict: &Dictionary) -> Option<&'static Kind> {
         },
         "com.apple.security.root" | "com.apple.security.pkcs1" => "certificate",
         other => {
-            return payloads::kinds()
-                .iter()
-                .find(|k| k.id != "raw" && k.payload_type(&Map::new()) == other);
+            return payloads::kinds().iter().find(|k| {
+                let own = k.declaration();
+                k.id != "raw" && own.unwrap_or(k.payload_type(&Map::new())) == other
+            });
         }
     };
     payloads::kind(id)
@@ -242,25 +244,32 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
             .and_then(Plist::as_signed_integer)
             == Some(1);
         fields.insert("on_demand".into(), json!(on));
-        if on
-            && let Some(rules) =
-                get(dict, &format!("{section}.OnDemandRules")).and_then(Plist::as_array)
-            && let Some(first) = rules.first().and_then(Plist::as_dictionary)
-            && first.get("Action").and_then(Plist::as_string) == Some("Disconnect")
-            && first.get("InterfaceTypeMatch").and_then(Plist::as_string) == Some("WiFi")
-            && let Some(ssids) = first.get("SSIDMatch").and_then(Plist::as_array)
-        {
-            let list: Vec<Value> = ssids
-                .iter()
-                .filter_map(Plist::as_string)
-                .map(|s| json!(s))
-                .collect();
-            if !list.is_empty() {
-                fields.insert("on_demand_exclude_ssids".into(), Value::Array(list));
-            }
+        if on && let Some(ssids) = excluded_ssids(dict, &format!("{section}.OnDemandRules")) {
+            fields.insert("on_demand_exclude_ssids".into(), ssids);
         }
     }
+    if kind.id == "dns"
+        && let Some(ssids) = excluded_ssids(dict, "OnDemandRules")
+    {
+        fields.insert("exclude_ssids".into(), ssids);
+    }
     (fields, secrets)
+}
+
+/// The Wi-Fi networks that a leading “Disconnect” rule exempts.
+fn excluded_ssids(dict: &Dictionary, path: &str) -> Option<Value> {
+    let first = get(dict, path)?.as_array()?.first()?.as_dictionary()?;
+    let text = |key: &str| first.get(key).and_then(Plist::as_string);
+    if text("Action") != Some("Disconnect") || text("InterfaceTypeMatch") != Some("WiFi") {
+        return None;
+    }
+    let ssids: Vec<&str> = first
+        .get("SSIDMatch")?
+        .as_array()?
+        .iter()
+        .filter_map(Plist::as_string)
+        .collect();
+    (!ssids.is_empty()).then(|| json!(ssids))
 }
 
 /// A payload, ready to be stored.
@@ -278,6 +287,7 @@ fn as_form(
     remap: &HashMap<String, String>,
 ) -> Option<Ready> {
     let kind = kind_for(dict)?;
+    let dict = &*declarations::unwrap(dict);
     let (mut fields, secrets) = read_fields(kind, dict);
     for field in &kind.fields {
         if matches!(field.input, Input::Ref { .. })
@@ -313,14 +323,16 @@ fn as_form(
         .as_dictionary()?
         .get("PayloadContent")?
         .as_array()?
-        .first()?;
+        .first()?
+        .as_dictionary()?;
+    let rendered = Plist::Dictionary(declarations::unwrap(rendered).into_owned());
 
     let (mut original, mut produced) = (HashMap::new(), HashMap::new());
     // Rewrite references in the original to the new UUIDs so that the comparison holds.
     let mut source = Plist::Dictionary(dict.clone());
     rewrite_uuids(&mut source, remap);
     leaves(&source, String::new(), &mut original);
-    leaves(rendered, String::new(), &mut produced);
+    leaves(&rendered, String::new(), &mut produced);
     let meta = |path: &str| META.contains(&path);
     if original
         .iter()
