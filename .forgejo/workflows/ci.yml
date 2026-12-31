@@ -12,7 +12,7 @@ jobs:
   test:
     runs-on: docker
     container:
-      image: node:24.24.0-bookworm
+      image: node:26.15.1-bookworm
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust in the version of the Dockerfile
@@ -36,7 +36,7 @@ jobs:
   image:
     runs-on: docker
     container:
-      image: node:24.24.0-alpine
+      image: node:26.15.1-alpine
     env:
       NAME: confetti-ci-${{ github.run_id }}
     steps:

@@ -1,6 +1,6 @@
 # conf:etti: build the interface, embed it in the Rust binary, package it in an image without a shell.
 
-FROM node:24.24.0-slim AS frontend
+FROM node:26.15.1-slim AS frontend
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
