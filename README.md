@@ -2,9 +2,10 @@
 
 [![CI](https://github.com/martinjuhasz/confetti/actions/workflows/ci.yml/badge.svg)](https://github.com/martinjuhasz/confetti/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+![Requires iOS 27 or later](https://img.shields.io/badge/iOS%20%2F%20iPadOS-27%20or%20later-black.svg)
 
 Set up your iPhone and iPad for the services you host yourself, without typing server names and passwords into
-Settings on every device.
+Settings on every device. **For iOS 27 and iPadOS 27 or later.**
 
 If you run your own mail server, Nextcloud or Radicale for calendars and contacts, a WireGuard endpoint, a
 private CA, and you do not use iCloud, every new phone in the household means the same half hour of tapping
@@ -21,8 +22,8 @@ Connect provider you already run (Pocket ID, Authentik, Keycloak, …) for sign-
 
 ![The overview: one card per profile, coloured by what it mainly contains](docs/screenshots/overview.jpg)
 
-conf:etti is free software under the [AGPL-3.0](LICENSE). It is a young project, built and tested for iOS and
-iPadOS; the [changelog](CHANGELOG.md) says what changed and the [roadmap](ROADMAP.md) what is still missing.
+conf:etti is free software under the [AGPL-3.0](LICENSE). It is a young project, built for iOS and iPadOS from
+version 27 on; the [changelog](CHANGELOG.md) says what changed and the [roadmap](ROADMAP.md) what is still missing.
 
 ## What it is for
 
@@ -43,13 +44,26 @@ conf:etti is not an MDM. It does not enrol devices, cannot push anything to them
 install a profile yourself, on a device you hold in your hand, and you can remove it in Settings at any time.
 That is the point: no Apple Business account, no push certificate, no supervision.
 
+## Requirements
+
+- **Devices: iOS 27 or iPadOS 27, or later.** Older versions are not supported. conf:etti writes encrypted DNS and the
+  passcode policy as declarations, the successor of the payloads that Apple has deprecated, and leaves out
+  settings that Apple is phasing out. There is no fallback for older devices.
+- **Server:** Docker on amd64 or arm64, and an OpenID Connect provider.
+
 ## Features
 
-- **26 payload kinds**, all of which work on an ordinary, unsupervised device with iOS 27:
+- **26 payload kinds** for ordinary, unsupervised devices with iOS 27 or later:
   - Accounts: mail (IMAP/POP with SMTP), CalDAV, CardDAV, calendar subscription, Exchange, LDAP, Google
   - Network: Wi-Fi (shared password or 802.1X), VPN (WireGuard, IKEv2 also for single domains, IPsec, L2TP), encrypted DNS, cellular APN
   - Certificates: certificate, identity (PKCS #12), SCEP, ACME; Wi-Fi, VPN and mail payloads can refer to them
   - Device: web clip, passcode policy, restrictions, font, AirPrint printer, AirPlay password
+- **Short forms.** A form shows what most people need; the rest is folded away under “Advanced”, which tells how
+  many of its fields are in use.
+- **VPN when it is needed:** connect automatically, only on cellular or only on Wi-Fi, never in your home network, or
+  only for certain domains.
+- **Encrypted DNS with exceptions:** use the DNS server of the network at home, and fall back to it if yours cannot
+  be reached.
 - **Custom payload (XML)** for everything without a form: paste the `<dict>` of any payload.
 - **Import** of existing `.mobileconfig` files, signed ones included. A payload becomes a form only if the form
   reproduces every key of the original with the same value; otherwise it is kept verbatim.
@@ -93,6 +107,8 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 - conf:etti sees that a version was downloaded, not whether it was installed or removed again.
 - Whoever has a link gets the passwords in clear text. That is why links expire and can be revoked. conf:etti does
   not need to be reachable from the internet; a device on your LAN or VPN is enough.
+- With “Stolen Device Protection” turned on, iOS may make you wait an hour before it installs a profile. Give the
+  link enough time.
 - Profiles are delivered unsigned; iOS shows them as “Not Signed” and installs them all the same. Signing is on
   the [roadmap](ROADMAP.md).
 - A password in a profile is stored on the device like one you typed in. An app-specific password per device or
@@ -103,14 +119,13 @@ iPhone / iPad ──link──▶ install page ──▶ .mobileconfig
 You need Docker and an OpenID Connect provider with a client for conf:etti and, unless everybody at that provider
 may sign in, a group whose members may. Register `<CONFETTI_PUBLIC_URL>/auth/callback` as redirect URI.
 
-There is no published image yet; the image is built from the source. Clone [the repository](https://github.com/martinjuhasz/confetti), put the following
-into a `compose.yaml` next to the `Dockerfile` and start it with `docker compose up -d --build`. The secrets
-come from the environment or from a `.env` file next to it, which Git ignores.
+Put the following into a `compose.yaml` and start it with `docker compose up -d`. The secrets come from the
+environment or from a `.env` file next to it.
 
 ```yaml
 services:
   confetti:
-    build: .
+    image: ghcr.io/martinjuhasz/confetti:latest            # or a fixed version, such as 0.12.0
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["./data:/data"]
@@ -124,7 +139,10 @@ services:
       CONFETTI_OIDC_GROUP: "confetti-admins"
 ```
 
-The container runs as an unprivileged user; the data directory must be writable for it. Put conf:etti behind a
+To build the image from the source instead, clone [the repository](https://github.com/martinjuhasz/confetti) and
+replace `image: …` with `build: .`.
+
+The container runs as an unprivileged user (UID 65532); the data directory must be writable for it. Put conf:etti behind a
 reverse proxy that terminates TLS (Traefik, Caddy, nginx); the session cookie is `Secure` when the public URL is
 `https`. Exposing it to the internet is not required.
 
@@ -186,6 +204,7 @@ be created without its password and completed later, so the agent never needs to
 - **Back up** the data directory and, separately, the master key. Either one alone is useless to you; together
   they contain every password.
 - The database runs in WAL mode. Copy it while the service is stopped, or include the `-wal` and `-shm` files.
+- The running version is shown at the bottom of the page “API tokens”.
 - `confetti healthcheck` asks the running service and is wired up as `HEALTHCHECK` in the image.
 - Variant values are not part of a version: they are filled in at download time and take effect immediately.
 

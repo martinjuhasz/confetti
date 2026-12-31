@@ -19,7 +19,7 @@ Deliver profiles signed, so that iOS shows “Verified” instead of “Not Sign
 ## 2. macOS
 
 Configuration profiles are the same format on the Mac, and most payload kinds should install there as they
-are. conf:etti has been built and tested for iOS and iPadOS only, so the first step is to find out.
+are. conf:etti has been built for iOS and iPadOS 27 or later only, so the first step is to find out.
 
 - Install existing profiles on a Mac and record per payload kind whether it works: expected for mail, CalDAV,
   CardDAV, calendar subscription, LDAP, Google, Wi-Fi, VPN (IKEv2, IPsec, L2TP), encrypted DNS, certificates,
