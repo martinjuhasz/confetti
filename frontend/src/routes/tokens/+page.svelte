@@ -126,6 +126,8 @@
 			{/if}
 		</section>
 	{/if}
+
+	{#if data.version}<p class="help">conf:etti {data.version}</p>{/if}
 </div>
 
 <style>
