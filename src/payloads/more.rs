@@ -34,10 +34,10 @@ fn on_demand() -> Vec<Field> {
         )
         .help("One SSID per line. The connection stays off in these networks, for example at home.")
         .show_if("on_demand", &["true"]),
-        Field::list("on_demand_domains", "Connect only for these domains", Format::Host)
+        Field::list("on_demand_domains", "Connect only for these domains", Format::Host).advanced()
             .help("One per line. The device then connects when one of them is opened but cannot be found without the VPN. Leave empty to connect at once.")
             .show_if("on_demand", &["true"]),
-        Field::formatted("on_demand_probe", "Test address for these domains", Format::HttpUrl)
+        Field::formatted("on_demand_probe", "Test address for these domains", Format::HttpUrl).advanced()
             .help("For domains that can also be found without the VPN: the device connects if this address does not answer.")
             .show_if("on_demand", &["true"]),
     ]
@@ -89,17 +89,18 @@ fn ikev2() -> Vec<Field> {
                     .required()
                     .help(IDENTITY_HELP)
                     .show_if("auth", &["Certificate"]),
-                Field::text("server_ca", "Name of the server CA")
+                Field::text("server_ca", "Name of the server CA").advanced()
                     .plist("IKEv2.ServerCertificateIssuerCommonName")
                     .help("Common name of the issuer. Needed when the server presents a certificate the device does not trust anyway.")
                     .group("Connection"),
-        Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
+        Field::flag("pfs", "Perfect Forward Secrecy", false).advanced().plist("IKEv2.EnablePFS"),
     ]
 }
 
 /// Lets an account use a VPN for single domains.
 pub(super) fn account_vpn() -> Field {
     Field::reference("vpn", "Connect through a VPN", &["vpn_domains"])
+        .advanced()
         .plist("VPNUUID")
         .help("A payload “VPN for single domains and accounts” of this profile.")
         .group("Connection")
@@ -126,24 +127,30 @@ pub(super) fn wifi_proxy() -> Vec<Field> {
             ],
             "None",
         )
+        .advanced()
         .plist("ProxyType")
         .group("Proxy"),
         Field::formatted("proxy_server", "Proxy server", Format::Host)
+            .advanced()
             .plist("ProxyServer")
             .required()
             .help(HOST_HELP)
             .show_if("proxy", &["Manual"]),
         Field::port("proxy_port", "Proxy port")
+            .advanced()
             .plist("ProxyServerPort")
             .required()
             .show_if("proxy", &["Manual"]),
         Field::text("proxy_username", "User name")
+            .advanced()
             .plist("ProxyUsername")
             .show_if("proxy", &["Manual"]),
         Field::secret("proxy_password", "Password")
+            .advanced()
             .plist("ProxyPassword")
             .show_if("proxy", &["Manual"]),
         Field::formatted("proxy_pac_url", "Address of the PAC file", Format::HttpUrl)
+            .advanced()
             .plist("ProxyPACURL")
             .help("Leave empty to have the device look for it in the network.")
             .show_if("proxy", &["Auto"]),
@@ -152,6 +159,7 @@ pub(super) fn wifi_proxy() -> Vec<Field> {
             "Connect directly if the PAC file cannot be reached",
             false,
         )
+        .advanced()
         .plist("ProxyPACFallbackAllowed")
         .show_if("proxy", &["Auto"]),
     ]
@@ -163,21 +171,23 @@ pub(super) fn prevent_app_sheet() -> Field {
         "Send only from the Mail app, not from other apps",
         false,
     )
+    .advanced()
     .plist("PreventAppSheet")
 }
 
 pub(super) fn exclude_recents() -> Field {
     Field::bool("exclude_recents", "Do not sync recent addresses", false)
+        .advanced()
         .plist("disableMailRecentsSyncing")
 }
 
 /// S/MIME, the same for mail and Exchange accounts.
 pub(super) fn smime() -> Vec<Field> {
     vec![
-        Field::bool("smime_sign", "Sign outgoing mail", false)
+        Field::bool("smime_sign", "Sign outgoing mail", false).advanced()
             .plist("SMIMESigningEnabled")
             .group("S/MIME"),
-        Field::reference("smime_sign_identity", "Certificate for signing", IDENTITY)
+        Field::reference("smime_sign_identity", "Certificate for signing", IDENTITY).advanced()
             .plist("SMIMESigningCertificateUUID")
             .required()
             .help(IDENTITY_HELP)
@@ -186,17 +196,17 @@ pub(super) fn smime() -> Vec<Field> {
             "smime_encrypt_identity",
             "Certificate for encryption",
             IDENTITY,
-        )
+        ).advanced()
         .plist("SMIMEEncryptionCertificateUUID")
         .help("Decrypts mail to this account. Outgoing mail carries its public part so that others can reply encrypted."),
-        Field::bool("smime_encrypt", "Encrypt outgoing mail by default", false)
+        Field::bool("smime_encrypt", "Encrypt outgoing mail by default", false).advanced()
             .plist("SMIMEEncryptByDefault")
             .help("Works only for recipients whose certificate the device knows."),
         Field::bool(
             "smime_encrypt_switch",
             "Let the user decide on encryption per message",
             false,
-        )
+        ).advanced()
         .plist("SMIMEEnableEncryptionPerMessageSwitch"),
     ]
 }
@@ -205,13 +215,16 @@ pub(super) fn smime() -> Vec<Field> {
 fn vpn_dns() -> Vec<Field> {
     vec![
         Field::list("dns_servers", "DNS servers", Format::Host)
+            .advanced()
             .plist("DNS.ServerAddresses")
             .help("IP addresses, one per line. Leave empty to use what the VPN server announces.")
             .group("DNS"),
         Field::list("dns_match_domains", "Only for these domains", Format::Host)
+            .advanced()
             .plist("DNS.SupplementalMatchDomains")
             .help("One per line. Leave empty to use the servers for all queries."),
         Field::list("dns_search_domains", "Search domains", Format::Host)
+            .advanced()
             .plist("DNS.SearchDomains")
             .help("One per line. Completes short names such as “nas”."),
     ]
@@ -245,6 +258,7 @@ fn vpn_exclusions() -> Vec<Field> {
     .map(|(key, label, plist)| {
         Field::flag(key, label, true)
             .plist(plist)
+            .advanced()
             .show_if("all_traffic", &["true"])
     })
     .collect()
@@ -297,24 +311,24 @@ pub(super) fn kinds() -> Vec<Kind> {
                         ("0", "All"),
                     ],
                     "7",
-                )
+                ).advanced()
                 .plist("MailNumberOfPastDaysToSync")
                 .encode(Encode::Int),
-                Field::bool("mail", "Mail", true).plist("EnableMail").group("Services"),
-                Field::bool("contacts", "Contacts", true).plist("EnableContacts"),
-                Field::bool("calendars", "Calendars", true).plist("EnableCalendars"),
-                Field::bool("reminders", "Reminders", true).plist("EnableReminders"),
-                Field::bool("notes", "Notes", true).plist("EnableNotes"),
+                Field::bool("mail", "Mail", true).advanced().plist("EnableMail").group("Services"),
+                Field::bool("contacts", "Contacts", true).advanced().plist("EnableContacts"),
+                Field::bool("calendars", "Calendars", true).advanced().plist("EnableCalendars"),
+                Field::bool("reminders", "Reminders", true).advanced().plist("EnableReminders"),
+                Field::bool("notes", "Notes", true).advanced().plist("EnableNotes"),
                 Field::bool(
                     "prevent_move",
                     "Do not allow moving mail to other accounts",
                     false,
-                )
+                ).advanced()
                 .plist("PreventMove")
                 .group("Rules"),
                 prevent_app_sheet(),
                 exclude_recents(),
-                Field::bool("mail_drop", "Allow Mail Drop", false).plist("allowMailDrop"),
+                Field::bool("mail_drop", "Allow Mail Drop", false).advanced().plist("allowMailDrop"),
             ]
             .into_iter()
             .chain(smime())
@@ -355,7 +369,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                         ("LDAPSearchSettingScopeBase", "Only the search base itself"),
                     ],
                     "LDAPSearchSettingScopeSubtree",
-                )
+                ).advanced()
                 .plist("LDAPSearchSettings.0.LDAPSearchSettingScope"),
                 account_vpn(),
             ],
@@ -447,7 +461,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .plist("EAPClientConfiguration.UserPassword")
                     .help(PASSWORD_HELP)
                     .show_if("eap_type", &["25", "21", "43"]),
-                Field::text("outer_identity", "Outer identity")
+                Field::text("outer_identity", "Outer identity").advanced()
                     .plist("EAPClientConfiguration.OuterIdentity")
                     .help("Usually “anonymous”. Hides the user name from the wireless network.")
                     .show_if("eap_type", &["25", "21", "43"]),
@@ -512,7 +526,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                         .plist("SafariDomains")
                         .help("One per line, for example intranet.example.org.")
                         .group("What uses the VPN"),
-                    Field::list("excluded_domains", "Never for these domains", Format::Host)
+                    Field::list("excluded_domains", "Never for these domains", Format::Host).advanced()
                         .plist("ExcludedDomains")
                         .help("One per line."),
                 ])
@@ -676,15 +690,15 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .required()
                     .help(HOST_HELP)
                     .show_if("protocol", &["TLS"]),
-                Field::list("addresses", "Server IP addresses", Format::Host)
+                Field::list("addresses", "Server IP addresses", Format::Host).advanced()
                     .plist("DNSSettings.ServerAddresses")
                     .help("One per line. Only needed if the server name cannot be resolved otherwise."),
-                Field::list("match_domains", "Only for these domains", Format::Host)
+                Field::list("match_domains", "Only for these domains", Format::Host).advanced()
                     .plist("DNSSettings.SupplementalMatchDomains")
                     .help("One per line. Leave empty to use the server for all queries."),
                 Field::list("exclude_ssids", "Except in these Wi-Fi networks", Format::Plain)
                     .help("One SSID per line. In these networks the device uses the DNS server of the network, for example at home."),
-                Field::bool("failover", "Fall back to the DNS server of the network", false)
+                Field::bool("failover", "Fall back to the DNS server of the network", false).advanced()
                     .plist("DNSSettings.AllowFailover")
                     .help("Used when the encrypted server cannot be reached. Queries are then not encrypted."),
             ],
@@ -710,12 +724,12 @@ pub(super) fn kinds() -> Vec<Kind> {
                     "Sign-in",
                     &[("PAP", "PAP"), ("CHAP", "CHAP")],
                     "PAP",
-                )
+                ).advanced()
                 .plist("APNs.0.AuthenticationType"),
                 Field::text("username", "User name").plist("APNs.0.Username"),
                 Field::secret("password", "Password").plist("APNs.0.Password"),
-                Field::formatted("proxy", "Proxy server", Format::Host).plist("APNs.0.ProxyServer"),
-                Field::port("proxy_port", "Proxy port").plist("APNs.0.ProxyPort"),
+                Field::formatted("proxy", "Proxy server", Format::Host).advanced().plist("APNs.0.ProxyServer"),
+                Field::port("proxy_port", "Proxy port").advanced().plist("APNs.0.ProxyPort"),
             ],
         },
         Kind {
@@ -736,20 +750,20 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::bool("alphanumeric", "Require letters and digits", false)
                     .plist("RequireAlphanumericPasscode"),
                 Field::number("min_length", "Minimum length", 0, 16).plist("MinimumLength"),
-                Field::number("min_complex", "Minimum number of special characters", 0, 4)
+                Field::number("min_complex", "Minimum number of special characters", 0, 4).advanced()
                     .plist("MinimumComplexCharacters"),
                 Field::number("max_inactivity", "Auto-lock after at most (minutes)", 0, 15)
                     .plist("MaximumInactivityInMinutes")
                     .group("Lock"),
-                Field::number("grace", "Unlock without passcode for at most (minutes)", 0, 240)
+                Field::number("grace", "Unlock without passcode for at most (minutes)", 0, 240).advanced()
                     .plist("MaximumGracePeriodInMinutes"),
                 Field::number("max_failed", "Failed attempts before the device is erased", 2, 11)
                     .plist("MaximumFailedAttempts")
                     .help("Leave empty so that nothing is erased."),
-                Field::number("max_age", "Change passcode after (days)", 1, 730)
+                Field::number("max_age", "Change passcode after (days)", 1, 730).advanced()
                     .plist("MaximumPasscodeAgeInDays")
                     .group("Rotation"),
-                Field::number("history", "Do not reuse recent passcodes (count)", 1, 50)
+                Field::number("history", "Do not reuse recent passcodes (count)", 1, 50).advanced()
                     .plist("PasscodeReuseLimit"),
             ],
         },
@@ -822,15 +836,15 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .plist("AirPrint.0.IPAddress")
                     .required()
                     .help("IP address or name, without ipp://."),
-                Field::text("path", "Path")
+                Field::text("path", "Path").advanced()
                     .plist("AirPrint.0.ResourcePath")
                     .required()
                     .default(json!("/ipp/print"))
                     .help("Found in the printer’s network details, often /ipp/print."),
-                Field::number("port", "Port", 0, 65535)
+                Field::number("port", "Port", 0, 65535).advanced()
                     .plist("AirPrint.0.Port")
                     .help("Leave empty for the default port."),
-                Field::bool("tls", "Encrypted connection (TLS)", false)
+                Field::bool("tls", "Encrypted connection (TLS)", false).advanced()
                     .plist("AirPrint.0.ForceTLS"),
             ],
         },
@@ -850,7 +864,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::formatted("url", "Server address", Format::HttpUrl)
                     .plist("PayloadContent.URL")
                     .required(),
-                Field::text("ca_name", "Name of the CA")
+                Field::text("ca_name", "Name of the CA").advanced()
                     .plist("PayloadContent.Name")
                     .help("Only needed if the server offers several."),
                 Field::secret("challenge", "Challenge password").plist("PayloadContent.Challenge"),
@@ -859,25 +873,25 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .encode(Encode::Subject)
                     .help(SUBJECT_HELP)
                     .group("Certificate"),
-                Field::formatted("san_email", "Email address", Format::Email)
+                Field::formatted("san_email", "Email address", Format::Email).advanced()
                     .plist("PayloadContent.SubjectAltName.rfc822Name"),
-                Field::text("san_dns", "DNS name")
+                Field::text("san_dns", "DNS name").advanced()
                     .plist("PayloadContent.SubjectAltName.dNSName"),
-                Field::text("san_upn", "User principal name (UPN)")
+                Field::text("san_upn", "User principal name (UPN)").advanced()
                     .plist("PayloadContent.SubjectAltName.ntPrincipalName"),
                 Field::select(
                     "key_size",
                     "Key size",
                     &[("2048", "2048 bits"), ("4096", "4096 bits")],
                     "2048",
-                )
+                ).advanced()
                 .plist("PayloadContent.Keysize")
                 .encode(Encode::Int)
                 .group("Key"),
-                Field::select("key_usage", "Key usage", KEY_USAGES, "5")
+                Field::select("key_usage", "Key usage", KEY_USAGES, "5").advanced()
                     .plist("PayloadContent.Key Usage")
                     .encode(Encode::Int),
-                Field::bool("extractable", "Key may be exported", false)
+                Field::bool("extractable", "Key may be exported", false).advanced()
                     .plist("PayloadContent.KeyIsExtractable"),
             ],
         },
@@ -908,12 +922,12 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .required()
                     .help(SUBJECT_HELP)
                     .group("Certificate"),
-                Field::formatted("san_email", "Email address", Format::Email)
+                Field::formatted("san_email", "Email address", Format::Email).advanced()
                     .plist("SubjectAltName.rfc822Name"),
-                Field::text("san_dns", "DNS name").plist("SubjectAltName.dNSName"),
-                Field::text("san_upn", "User principal name (UPN)")
+                Field::text("san_dns", "DNS name").advanced().plist("SubjectAltName.dNSName"),
+                Field::text("san_upn", "User principal name (UPN)").advanced()
                     .plist("SubjectAltName.ntPrincipalName"),
-                Field::list("extended_usage", "Extended key usage", Format::Plain)
+                Field::list("extended_usage", "Extended key usage", Format::Plain).advanced()
                     .plist("ExtendedKeyUsage")
                     .help("OIDs, one per line, for example 1.3.6.1.5.5.7.3.2 for signing in to servers."),
                 Field::select(
@@ -921,17 +935,17 @@ pub(super) fn kinds() -> Vec<Kind> {
                     "Key size",
                     &[("256", "P-256"), ("384", "P-384")],
                     "256",
-                )
+                ).advanced()
                 .plist("KeySize")
                 .encode(Encode::Int)
                 .group("Key"),
-                Field::select("key_usage", "Key usage", KEY_USAGES, "5")
+                Field::select("key_usage", "Key usage", KEY_USAGES, "5").advanced()
                     .plist("UsageFlags")
                     .encode(Encode::Int),
-                Field::bool("hardware_bound", "Bind the key to the device", true)
+                Field::bool("hardware_bound", "Bind the key to the device", true).advanced()
                     .plist("HardwareBound")
                     .help("The key is created in the Secure Enclave and never leaves it."),
-                Field::bool("attest", "Prove to the server that it is a genuine device", true)
+                Field::bool("attest", "Prove to the server that it is a genuine device", true).advanced()
                     .plist("Attest")
                     .show_if("hardware_bound", &["true"]),
             ],

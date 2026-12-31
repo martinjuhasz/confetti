@@ -50,8 +50,9 @@ service to see it. `cargo build` fails without `frontend/build`.
   list endpoints in `docs/API.md`: it explains how the pieces fit together, and a test checks that every
   endpoint it mentions exists.
 - **A new payload kind** is a list of fields in `src/payloads/more.rs`, with key names from Apple's
-  [device-management](https://github.com/apple/device-management) schema. Add it to the golden-file test and
-  regenerate with `CONFETTI_UPDATE_GOLDEN=1 cargo test golden`.
+  [device-management](https://github.com/apple/device-management) schema. What most people never touch gets
+  `.advanced()`. Add it to the golden-file test and regenerate with `CONFETTI_UPDATE_GOLDEN=1 cargo test
+  golden`.
 - **A change users notice** gets an entry in `CHANGELOG.md`; the version is in `Cargo.toml`.
 
 ## Running it locally

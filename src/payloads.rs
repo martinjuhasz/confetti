@@ -118,6 +118,8 @@ pub struct Field {
     pub group: Option<&'static str>,
     pub input: Input,
     pub required: bool,
+    /// Rarely needed. The form shows it under “Advanced”; it works like any other field.
+    pub advanced: bool,
     pub default: Option<Value>,
     /// Only visible and effective when the named field has one of the values: `[field, [values]]`.
     #[schema(value_type = Option<Value>)]
@@ -144,6 +146,7 @@ impl Field {
             group: None,
             input,
             required: false,
+            advanced: false,
             default: None,
             show_if: None,
             fetch_from: None,
@@ -209,6 +212,10 @@ impl Field {
     }
     fn required(mut self) -> Self {
         self.required = true;
+        self
+    }
+    fn advanced(mut self) -> Self {
+        self.advanced = true;
         self
     }
     fn help(mut self, text: &'static str) -> Self {
@@ -355,10 +362,12 @@ fn dav(
                 .required()
                 .help(HOST_HELP),
             Field::port("port", "Port")
+                .advanced()
                 .plist(key("Port"))
                 .help("Leave empty for the default port."),
             Field::bool("ssl", "Encrypted connection (TLS)", true).plist(key("UseSSL")),
             Field::formatted("principal_url", "Principal URL", Format::HttpUrl)
+                .advanced()
                 .plist(key("PrincipalURL"))
                 .help("Only needed if the server does not announce it itself."),
             Field::text("username", "User name").plist(key("Username")),
@@ -392,7 +401,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     "Account type",
                     &[("EmailTypeIMAP", "IMAP"), ("EmailTypePOP", "POP")],
                     "EmailTypeIMAP",
-                )
+                ).advanced()
                 .plist("EmailAccountType"),
                 Field::formatted("in_host", "Server", Format::Host)
                     .plist("IncomingMailServerHostName")
@@ -404,10 +413,10 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     .default(json!(993)),
                 Field::bool("in_ssl", "Encrypted connection (TLS)", true)
                     .plist("IncomingMailServerUseSSL"),
-                Field::select("in_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword")
+                Field::select("in_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword").advanced()
                     .plist("IncomingMailServerAuthentication"),
                 Field::text("in_username", "User name").plist("IncomingMailServerUsername"),
-                Field::text("in_path_prefix", "IMAP path prefix")
+                Field::text("in_path_prefix", "IMAP path prefix").advanced()
                     .plist("IncomingMailServerIMAPPathPrefix")
                     .help("Rarely needed, for example INBOX.")
                     .show_if("account_type", &["EmailTypeIMAP"]),
@@ -424,7 +433,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     .default(json!(587)),
                 Field::bool("out_ssl", "Encrypted connection (TLS)", true)
                     .plist("OutgoingMailServerUseSSL"),
-                Field::select("out_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword")
+                Field::select("out_auth", "Sign-in", MAIL_AUTH, "EmailAuthPassword").advanced()
                     .plist("OutgoingMailServerAuthentication"),
                 Field::text("out_username", "User name").plist("OutgoingMailServerUsername"),
                 Field::bool(
@@ -441,12 +450,12 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     "prevent_move",
                     "Do not allow moving mail to other accounts",
                     false,
-                )
+                ).advanced()
                 .plist("PreventMove")
                 .group("Rules"),
                 more::prevent_app_sheet(),
                 more::exclude_recents(),
-                Field::bool("mail_drop", "Allow Mail Drop", false).plist("allowMailDrop"),
+                Field::bool("mail_drop", "Allow Mail Drop", false).advanced().plist("allowMailDrop"),
             ]
             .into_iter()
             .chain(more::smime())
@@ -531,7 +540,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     "disable_mac_randomization",
                     "Turn off private Wi-Fi address",
                     false,
-                )
+                ).advanced()
                 .plist("DisableAssociationMACRandomization")
                 .help("Only needed if the network recognises devices by their fixed address."),
             ]
@@ -1180,6 +1189,21 @@ mod tests {
                 assert!(
                     keys.insert(field.key),
                     "{}: duplicate field {}",
+                    kind.id,
+                    field.key
+                );
+                // Whoever leaves “Advanced” closed must neither miss a required field nor the switch for a visible one.
+                let parent = field
+                    .show_if
+                    .and_then(|(other, _)| kind.fields.iter().find(|f| f.key == other));
+                let parent_advanced = parent.is_some_and(|f| f.advanced);
+                assert!(
+                    if field.advanced {
+                        !field.required || parent_advanced || field.default.is_some()
+                    } else {
+                        !parent_advanced
+                    },
+                    "{}: {} must not depend on “Advanced”",
                     kind.id,
                     field.key
                 );

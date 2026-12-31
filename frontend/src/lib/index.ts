@@ -27,6 +27,8 @@ export interface FieldSpec {
 	group: string | null;
 	input: FieldInput;
 	required: boolean;
+	/** Rarely needed; shown under “Advanced”. */
+	advanced: boolean;
 	default: string | number | boolean | null;
 	/** Only visible if the named field has one of the values. */
 	show_if: [field: string, values: string[]] | null;

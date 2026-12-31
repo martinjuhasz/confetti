@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ApiError, readFile, send, type FetchedIcon, type FieldSpec, type KindSpec, type Payload, type PayloadBody, type StoredFile } from '#lib';
 	import { t } from '#lib/i18n.js';
+	import Icon from '#lib/ui/Icon.svelte';
 
 	interface Props {
 		kind: KindSpec;
@@ -50,15 +51,28 @@
 	);
 	$effect(() => ondirty?.(dirty));
 
-	/** The fields in the sections their subheadings open. */
-	const sections = $derived.by(() => {
-		const out: { title: string | null; fields: FieldSpec[] }[] = [];
+	/** The fields in the sections their subheadings open, either the usual or the advanced ones. */
+	type Section = { title: string | null; fields: FieldSpec[] };
+	function sectionsOf(advanced: boolean): Section[] {
+		const out: Section[] = [];
 		for (const field of kind.fields) {
 			if (field.group || out.length === 0) out.push({ title: field.group, fields: [] });
-			out[out.length - 1].fields.push(field);
+			if (field.advanced === advanced) out[out.length - 1].fields.push(field);
 		}
 		return out;
-	});
+	}
+	const usual = $derived(sectionsOf(false));
+	const advanced = $derived(sectionsOf(true));
+	let advancedOpen = $state(false);
+
+	/** Whether a field holds something else than a new payload would. */
+	function changed(field: FieldSpec): boolean {
+		if (secrets[field.key] || (stored(field.key) && !remove[field.key])) return true;
+		const value = values[field.key] ?? '';
+		return value !== '' && value !== (field.default ?? '');
+	}
+	/** Shown while “Advanced” is closed, so that nothing in there goes unnoticed. */
+	const advancedCount = $derived(kind.fields.filter((f) => f.advanced && visible(f) && changed(f)).length);
 	/** Fields that need the full width of the form. */
 	const wide = (field: FieldSpec) =>
 		field.multiline || field.input.type === 'list' || field.input.type === 'bool' || field.input.type === 'file';
@@ -143,6 +157,8 @@
 		} catch (e) {
 			if (e instanceof ApiError && e.fields.length) {
 				errors = Object.fromEntries(e.fields.map((f) => [f.field, f.message]));
+				// A complaint about a folded field would otherwise stay invisible.
+				if (kind.fields.some((f) => f.advanced && errors[f.key])) advancedOpen = true;
 			}
 			message = e instanceof Error ? e.message : t('Saving failed.');
 		} finally {
@@ -155,9 +171,7 @@
 	const fileSize = (file: StoredFile) => (file.data ? `${Math.ceil((file.data.length * 3) / 4 / 1024)} kB` : '');
 </script>
 
-<form onsubmit={submit} novalidate>
-	{#if kind.notice}<p class="lede">{kind.notice}</p>{/if}
-
+{#snippet fieldsets(sections: Section[])}
 	{#each sections as section, n (n)}
 		{#if section.fields.some(visible)}
 			<fieldset>
@@ -272,6 +286,22 @@
 			</fieldset>
 		{/if}
 	{/each}
+{/snippet}
+
+<form onsubmit={submit} novalidate>
+	{#if kind.notice}<p class="lede">{kind.notice}</p>{/if}
+
+	{@render fieldsets(usual)}
+	{#if advanced.some((section) => section.fields.some(visible))}
+		<details bind:open={advancedOpen}>
+			<summary>
+				<span>{t('Advanced')}</span>
+				{#if advancedCount}<span class="pill">{advancedCount === 1 ? t('1 changed') : t('{count} changed', { count: advancedCount })}</span>{/if}
+				<Icon name={advancedOpen ? 'up' : 'down'} stroke={2} />
+			</summary>
+			<div class="advanced">{@render fieldsets(advanced)}</div>
+		</details>
+	{/if}
 
 	{#if message}<p class="alert" role="alert">{message}</p>{/if}
 	<div class="actions">
@@ -288,6 +318,33 @@
 		display: flex;
 		flex-direction: column;
 		gap: 22px;
+	}
+	details {
+		border: 1px solid var(--line);
+		border-radius: 14px;
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 48px;
+		padding: 0 16px;
+		border-radius: 14px;
+		font-weight: 600;
+		cursor: pointer;
+		list-style: none;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary > span:first-child {
+		margin-right: auto;
+	}
+	.advanced {
+		display: flex;
+		flex-direction: column;
+		gap: 22px;
+		padding: 8px 16px 18px;
 	}
 	fieldset {
 		display: flex;

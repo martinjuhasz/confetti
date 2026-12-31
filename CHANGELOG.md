@@ -29,6 +29,7 @@
 - The page “API tokens” shows the version of conf:etti at the bottom.
 - On a phone, pages with a table no longer scroll sideways as a whole; only the table does.
 - On the overview, the status of a profile always sits below its icons, at the same height on every card.
+- Rarely needed fields of a payload are folded away under “Advanced”, which tells how many of them are in use.
 
 ## 0.11.1
 
