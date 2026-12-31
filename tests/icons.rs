@@ -127,6 +127,39 @@ async fn touch_icon_wins_and_fits_the_payload() {
         .await;
 }
 
+/// A site with a touch icon and a manifest that names `/mask.png` and `/any.png`.
+async fn with_maskable(mask: Vec<u8>) -> String {
+    let page =
+        r#"<link rel="apple-touch-icon" href="/touch.png"><link rel="manifest" href="/m.json">"#;
+    let manifest = r#"{"icons":[
+        {"src":"/any.png","sizes":"512x512"},
+        {"src":"/mask.png","sizes":"512x512","purpose":"maskable"}
+    ]}"#;
+    serve(
+        Router::new()
+            .route("/", get(move || async move { Html(page) }))
+            .route("/m.json", get(move || async move { manifest }))
+            .route("/touch.png", get(|| async { png(180, RED) }))
+            .route("/any.png", get(|| async { png(512, RED) }))
+            .route("/mask.png", get(move || async move { mask })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn opaque_maskable_icon_wins_over_the_touch_icon() {
+    let site = with_maskable(png(512, BLUE)).await;
+    assert_eq!(found(&site).await, (180, BLUE, "/mask.png".into()));
+}
+
+#[tokio::test]
+async fn transparent_or_small_maskable_icon_does_not() {
+    for mask in [png(512, [0, 0, 200, 100]), png(48, BLUE)] {
+        let site = with_maskable(mask).await;
+        assert_eq!(found(&site).await, (180, RED, "/touch.png".into()));
+    }
+}
+
 #[tokio::test]
 async fn html_instead_of_an_image_is_skipped() {
     // A single-page app answers every path with its page and status 200.

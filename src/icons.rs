@@ -34,7 +34,7 @@ const EDGE: u32 = 180;
 const GOOD: u32 = 120;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PIXELS_PER_EDGE: u32 = 2048;
-/// Icons tried per source. With all sources and a redirect to another host that makes at most 12 requests.
+/// Icons tried per source. With all sources and a redirect to another host that makes at most 14 requests.
 const PER_SOURCE: usize = 2;
 const PER_REQUEST: Duration = Duration::from_secs(5);
 const IN_TOTAL: Duration = Duration::from_secs(15);
@@ -135,9 +135,10 @@ fn invalid(message: &'static str) -> ApiError {
 
 /// Fetches the icon of a website as a square PNG of at most 180 × 180 pixels.
 ///
-/// The service looks for touch icons, the web app manifest and favicons, and converts what it finds. Addresses
-/// in its local network work, and certificates are not checked. `name` and `data` of the answer can be used as
-/// they are as the field `icon` of a `web_clip` payload; nothing is saved by this request.
+/// The service looks for a maskable icon in the web app manifest, touch icons, other icons of the manifest and
+/// favicons, in this order, and converts what it finds. Addresses in its local network work, and certificates are
+/// not checked. `name` and `data` of the answer can be used as they are as the field `icon` of a `web_clip`
+/// payload; nothing is saved by this request.
 #[utoipa::path(post, path = "/web-clip-icon", tag = "Web clips", request_body = IconRequest, responses(
     (status = 200, description = "The icon", body = Icon),
     (status = 422, description = "No valid address, not reachable, or no usable icon there",
@@ -179,6 +180,8 @@ fn is_http(url: &Url) -> bool {
 
 struct Found {
     image: DynamicImage,
+    /// Without transparent pixels.
+    opaque: bool,
     source: Url,
 }
 
@@ -215,12 +218,6 @@ async fn find(fetcher: &Fetcher, url: Url) -> Result<Found, ApiError> {
     }
     let fixed = |path: &str| roots.iter().filter_map(|r| r.join(path).ok()).collect();
 
-    let mut best = None;
-    if search(fetcher, deadline, links.touch, &mut best).await
-        || search(fetcher, deadline, fixed("/apple-touch-icon.png"), &mut best).await
-    {
-        return best.ok_or_else(nothing);
-    }
     let manifest = match links.manifest {
         Some(manifest) => fetcher.get(manifest, deadline).await,
         None => None,
@@ -229,8 +226,19 @@ async fn find(fetcher: &Fetcher, url: Url) -> Result<Found, ApiError> {
         .filter(|m| m.ok)
         .map(|m| manifest_icons(&m))
         .unwrap_or_default();
-    for source in [manifest, links.icons, fixed("/favicon.ico")] {
-        if search(fetcher, deadline, source, &mut best).await {
+
+    // Since version 17.2 Safari asks for an opaque maskable icon and treats the touch icon as a fallback. Apple
+    // documents that for macOS only; on the Home Screen of iOS web apps appear to follow the same order.
+    let mut best = None;
+    for (source, only_opaque) in [
+        (manifest.maskable, true),
+        (links.touch, false),
+        (fixed("/apple-touch-icon.png"), false),
+        (manifest.any, false),
+        (links.icons, false),
+        (fixed("/favicon.ico"), false),
+    ] {
+        if search(fetcher, deadline, source, only_opaque, &mut best).await {
             break;
         }
     }
@@ -243,11 +251,13 @@ fn nothing() -> ApiError {
     )
 }
 
-/// Tries the icons of one source and keeps the best so far. `true` if it is good enough to stop.
+/// Tries the icons of one source and keeps the best so far. `true` if it is good enough to stop;
+/// with `only_opaque` a transparent one is not.
 async fn search(
     fetcher: &Fetcher,
     deadline: Instant,
     urls: Vec<Url>,
+    only_opaque: bool,
     best: &mut Option<Found>,
 ) -> bool {
     for url in urls.into_iter().take(PER_SOURCE) {
@@ -257,15 +267,20 @@ async fn search(
         if !answer.ok || !answer.complete {
             continue;
         }
-        let Ok(Some(image)) = tokio::task::spawn_blocking(move || decode(&answer.body)).await
-        else {
+        let decoded = tokio::task::spawn_blocking(move || {
+            let image = decode(&answer.body)?;
+            let opaque = is_opaque(&image);
+            Some((image, opaque))
+        });
+        let Ok(Some((image, opaque))) = decoded.await else {
             continue;
         };
         let found = Found {
             image,
+            opaque,
             source: answer.url,
         };
-        if found.is_good() {
+        if found.is_good() && (found.opaque || !only_opaque) {
             *best = Some(found);
             return true;
         }
@@ -371,40 +386,46 @@ fn ranked(mut icons: Vec<(u32, String)>, base: &Url) -> Vec<Url> {
     urls
 }
 
-fn manifest_icons(manifest: &Answer) -> Vec<Url> {
+/// The icons of a web app manifest, the most promising first.
+#[derive(Debug, Default)]
+struct ManifestIcons {
+    /// Made to be cut to shape by the system: full-bleed, with a wide margin.
+    maskable: Vec<Url>,
+    any: Vec<Url>,
+}
+
+fn manifest_icons(manifest: &Answer) -> ManifestIcons {
     #[derive(Deserialize)]
     struct Manifest {
         #[serde(default)]
         icons: Vec<serde_json::Value>,
     }
     let Ok(Manifest { icons }) = serde_json::from_slice(&manifest.body) else {
-        return Vec::new();
+        return ManifestIcons::default();
     };
-    let icons = icons
-        .iter()
-        .filter_map(|icon| {
-            let text = |key: &str| icon.get(key).and_then(serde_json::Value::as_str);
-            let src = text("src")?;
-            // A monochrome icon is only a mask. A maskable one works, but has a wide margin.
-            let purpose = text("purpose").unwrap_or("any");
-            let any = purpose.split_ascii_whitespace().any(|p| p == "any");
-            let usable = any || purpose.contains("maskable");
-            (usable && !is_svg(src, text("type"))).then(|| {
-                let size = declared_size(text("sizes").unwrap_or_default()).unwrap_or(0);
-                (any, (size, src.to_owned()))
-            })
-        })
-        .collect::<Vec<_>>();
-    let (any, maskable): (Vec<_>, Vec<_>) = icons.into_iter().partition(|(any, _)| *any);
-    let ranked = |list: Vec<(bool, _)>| {
-        ranked(
-            list.into_iter().map(|(_, icon)| icon).collect(),
-            &manifest.url,
-        )
-    };
-    let mut urls = ranked(any);
-    urls.extend(ranked(maskable));
-    urls
+    let mut maskable = Vec::new();
+    let mut any = Vec::new();
+    for icon in &icons {
+        let text = |key: &str| icon.get(key).and_then(serde_json::Value::as_str);
+        let Some(src) = text("src").filter(|src| !is_svg(src, text("type"))) else {
+            continue;
+        };
+        let size = declared_size(text("sizes").unwrap_or_default()).unwrap_or(0);
+        // A monochrome icon is only a mask.
+        let purpose = text("purpose").unwrap_or("any").to_ascii_lowercase();
+        let has = |word| purpose.split_ascii_whitespace().any(|p| p == word);
+        if has("maskable") {
+            maskable.push((size, src.to_owned()));
+        }
+        // Also those for both purposes: a transparent one is not good enough as a maskable icon.
+        if has("any") {
+            any.push((size, src.to_owned()));
+        }
+    }
+    ManifestIcons {
+        maskable: ranked(maskable, &manifest.url),
+        any: ranked(any, &manifest.url),
+    }
 }
 
 /// Decodes an image by its content; status, type and file name of real icons are often wrong.
@@ -424,6 +445,10 @@ fn decode(bytes: &[u8]) -> Option<DynamicImage> {
         return None;
     }
     DynamicImage::from_decoder(decoder).ok()
+}
+
+fn is_opaque(image: &DynamicImage) -> bool {
+    !image.color().has_alpha() || image.to_rgba8().pixels().all(|p| p.0[3] == 255)
 }
 
 struct Png {
@@ -553,14 +578,21 @@ mod tests {
             ] }"#,
         ));
         assert_eq!(
-            addresses(&icons),
+            addresses(&icons.maskable),
+            [
+                "https://example.org/app/mask.png",
+                "https://example.org/192.png",
+            ]
+        );
+        assert_eq!(
+            addresses(&icons.any),
             [
                 "https://example.org/192.png",
                 "https://example.org/app/512.png",
-                "https://example.org/app/mask.png",
             ]
         );
-        assert!(manifest_icons(&answer("<html>")).is_empty());
+        let none = manifest_icons(&answer("<html>"));
+        assert!(none.maskable.is_empty() && none.any.is_empty());
     }
 
     #[test]

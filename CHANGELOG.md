@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+
+- “Fetch icon from URL” prefers an opaque maskable icon from the web app manifest to the touch icon, as Safari
+  recommends for web apps. Such icons have a wider margin. Fetch the icon of an existing web clip again to get it.
+
 ## 0.12.0
 
 - conf:etti now targets iOS 27. What Apple marks there as deprecated, or as reserved for supervised devices in the
