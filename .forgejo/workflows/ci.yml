@@ -14,7 +14,7 @@ jobs:
     container:
       image: node:24.24.0-bookworm
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust in the version of the Dockerfile
         run: |
           version="$(sed -n 's/^FROM rust:\([0-9.]*\).*/\1/p' Dockerfile)"
@@ -41,7 +41,7 @@ jobs:
       NAME: confetti-ci-${{ github.run_id }}
     steps:
       - run: apk add --no-cache git docker-cli docker-cli-buildx openssl
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -t "$NAME" .
       - name: Start the image and wait until it is healthy
         run: |
