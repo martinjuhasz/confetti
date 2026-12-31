@@ -109,7 +109,7 @@ fn get<'a>(dict: &'a Dictionary, path: &str) -> Option<&'a Plist> {
     let mut current = dict.get(parts.next()?)?;
     for part in parts {
         current = match (part, current) {
-            ("0", Plist::Array(items)) => items.first()?,
+            (index, Plist::Array(items)) => items.get(index.parse::<usize>().ok()?)?,
             (key, Plist::Dictionary(d)) => d.get(key)?,
             _ => return None,
         };
@@ -157,6 +157,7 @@ fn kind_for(dict: &Dictionary) -> Option<&'static Kind> {
             (Some("VPN"), Some("com.wireguard.ios")) => "wireguard",
             _ => return None,
         },
+        "com.apple.vpn.managed.applayer" if text("VPNType") == Some("IKEv2") => "vpn_domains",
         "com.apple.wifi.managed" => match dict.contains_key("EAPClientConfiguration") {
             true => "wifi_enterprise",
             false => "wifi",
@@ -264,8 +265,34 @@ fn read_fields(kind: &Kind, dict: &Dictionary) -> (Map<String, Value>, Map<Strin
             .and_then(Plist::as_signed_integer)
             == Some(1);
         fields.insert("on_demand".into(), json!(on));
-        if on && let Some(ssids) = excluded_ssids(dict, &format!("{section}.OnDemandRules")) {
-            fields.insert("on_demand_exclude_ssids".into(), ssids);
+        let path = format!("{section}.OnDemandRules");
+        let ssids = excluded_ssids(dict, &path);
+        // The rule after the exception says when to connect. What does not fit the form shows in the comparison.
+        let rule = format!("{path}.{}", usize::from(ssids.is_some()));
+        if on {
+            fields.extend(ssids.map(|s| ("on_demand_exclude_ssids".into(), s)));
+            for (field, key) in [
+                ("on_demand_network", "InterfaceTypeMatch"),
+                ("on_demand_domains", "ActionParameters.0.Domains"),
+                (
+                    "on_demand_probe",
+                    "ActionParameters.0.RequiredURLStringProbe",
+                ),
+            ] {
+                let value = match get(dict, &format!("{rule}.{key}")) {
+                    Some(Plist::String(s)) => json!(s),
+                    Some(Plist::Array(items)) => {
+                        json!(
+                            items
+                                .iter()
+                                .filter_map(Plist::as_string)
+                                .collect::<Vec<_>>()
+                        )
+                    }
+                    _ => continue,
+                };
+                fields.insert(field.into(), value);
+            }
         }
     }
     if kind.id == "dns"

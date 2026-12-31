@@ -198,7 +198,9 @@
 			<key>IsRemovable</key>
 			<true/>
 			<key>FullScreen</key>
-			<false/>
+			<true/>
+			<key>IgnoreManifestScope</key>
+			<true/>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>

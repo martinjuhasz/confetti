@@ -283,14 +283,17 @@ fn render_payload(
                 dict.remove("LDAPSearchSettings");
             }
         }
-        "vpn_ikev2" | "vpn_ipsec" | "wireguard" => {
+        "vpn_ikev2" | "vpn_domains" | "vpn_ipsec" | "wireguard" => {
             let section = match kind.id {
                 "wireguard" => "VPN",
                 "vpn_ipsec" => "IPSec",
                 _ => "IKEv2",
             };
-            if kind.id == "vpn_ikev2" && fields.get("auth").and_then(Value::as_str) == Some("None")
-            {
+            if kind.id == "vpn_domains" {
+                // Accounts refer to the VPN by this, see `account_vpn`.
+                dict.insert("VPNUUID".into(), payload.uuid.clone().into());
+            }
+            if section == "IKEv2" && fields.get("auth").and_then(Value::as_str) == Some("None") {
                 insert_path(&mut dict, "IKEv2.ExtendedAuthEnabled", 1.into());
             }
             if fields.get("on_demand") == Some(&Value::Bool(true)) {
@@ -298,7 +301,10 @@ fn render_payload(
                 insert_path(
                     &mut dict,
                     &format!("{section}.OnDemandRules"),
-                    on_demand_rules(texts(fields, "on_demand_exclude_ssids")),
+                    on_demand_rules(
+                        texts(fields, "on_demand_exclude_ssids"),
+                        connect_rule(fields),
+                    ),
                 );
             }
         }
@@ -306,7 +312,10 @@ fn render_payload(
             // Without rules the settings always apply.
             let ssids = texts(fields, "exclude_ssids");
             if !ssids.is_empty() {
-                dict.insert("OnDemandRules".into(), on_demand_rules(ssids));
+                dict.insert(
+                    "OnDemandRules".into(),
+                    on_demand_rules(ssids, action("Connect")),
+                );
             }
         }
         "certificate" | "identity" => {
@@ -355,8 +364,8 @@ fn texts(fields: &Map<String, Value>, key: &str) -> Vec<Plist> {
         .collect()
 }
 
-/// On everywhere except in the named Wi-Fi networks.
-fn on_demand_rules(except_ssids: Vec<Plist>) -> Plist {
+/// Off in the named Wi-Fi networks, otherwise as `main` says.
+fn on_demand_rules(except_ssids: Vec<Plist>, main: Dictionary) -> Plist {
     let mut rules = Vec::new();
     if !except_ssids.is_empty() {
         let mut exclude = Dictionary::new();
@@ -365,10 +374,42 @@ fn on_demand_rules(except_ssids: Vec<Plist>) -> Plist {
         exclude.insert("SSIDMatch".into(), Plist::Array(except_ssids));
         rules.push(Plist::Dictionary(exclude));
     }
-    let mut rule = Dictionary::new();
-    rule.insert("Action".into(), "Connect".into());
-    rules.push(Plist::Dictionary(rule));
+    let limited = main.contains_key("InterfaceTypeMatch");
+    rules.push(Plist::Dictionary(main));
+    if limited {
+        rules.push(Plist::Dictionary(action("Disconnect")));
+    }
     Plist::Array(rules)
+}
+
+fn action(name: &str) -> Dictionary {
+    Dictionary::from_iter([("Action", Plist::from(name))])
+}
+
+/// The rule for connecting: at once, or only when one of the domains is needed.
+fn connect_rule(fields: &Map<String, Value>) -> Dictionary {
+    let text = |key: &str| fields.get(key).and_then(Value::as_str);
+    let domains = texts(fields, "on_demand_domains");
+    let mut rule = if domains.is_empty() {
+        action("Connect")
+    } else {
+        let mut parameters = Dictionary::new();
+        parameters.insert("Domains".into(), Plist::Array(domains));
+        parameters.insert("DomainAction".into(), "ConnectIfNeeded".into());
+        if let Some(probe) = text("on_demand_probe") {
+            parameters.insert("RequiredURLStringProbe".into(), probe.into());
+        }
+        let mut rule = action("EvaluateConnection");
+        rule.insert(
+            "ActionParameters".into(),
+            Plist::Array(vec![Plist::Dictionary(parameters)]),
+        );
+        rule
+    };
+    if let Some(network) = text("on_demand_network").filter(|n| *n != "Any") {
+        rule.insert("InterfaceTypeMatch".into(), network.into());
+    }
+    rule
 }
 
 /// Fills the values of a variant into a finished profile: wherever it says `{{name}}`.

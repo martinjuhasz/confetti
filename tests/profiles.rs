@@ -535,7 +535,7 @@ fn golden_all_kinds() {
                 "web_clip",
                 json!({
                     "label": "Portal", "url": "https://example.org/", "icon": { "name": "icon.png", "data": png },
-                    "removable": true, "fullscreen": false
+                    "removable": true, "fullscreen": true, "stay_fullscreen": true
                 }),
                 &[],
             ),
@@ -701,7 +701,8 @@ fn golden_more_kinds() {
                 "vpn_ikev2",
                 json!({
                     "name": "Office", "server": "vpn.example.org", "remote_id": "vpn.example.org", "local_id": "robin",
-                    "auth": "None", "username": "robin", "on_demand": true, "all_traffic": false, "pfs": true
+                    "auth": "None", "username": "robin", "on_demand": true, "on_demand_network": "Cellular", "on_demand_domains": ["office.example.org"],
+                    "on_demand_probe": "https://office.example.org/", "all_traffic": false, "pfs": true
                 }),
                 &["password"],
             ),
@@ -841,6 +842,22 @@ fn golden_more_kinds() {
                     "on_demand": true, "on_demand_exclude_ssids": ["Home Wi-Fi"], "dns_servers": ["192.0.2.53"],
                     "dns_match_domains": ["example.org"], "dns_search_domains": ["example.org"]
                 }),
+                &[],
+            ),
+            payload(
+                28,
+                "vpn_domains",
+                json!({
+                    "name": "Intranet", "server": "vpn.example.org", "remote_id": "vpn.example.org", "local_id": "robin",
+                    "auth": "Certificate", "identity": uuid(2), "pfs": true,
+                    "safari_domains": ["intranet.example.org"], "excluded_domains": ["www.example.org"]
+                }),
+                &[],
+            ),
+            payload(
+                29,
+                "caldav",
+                json!({ "description": "Internal", "host": "dav.example.org", "ssl": true, "username": "robin", "vpn": uuid(28) }),
                 &[],
             ),
         ],

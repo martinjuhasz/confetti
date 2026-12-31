@@ -21,6 +21,10 @@
 - Wi-Fi: a proxy, manual or through a PAC file.
 - VPN: DNS servers of your own for IKEv2, IPsec and L2TP; for IKEv2, what stays outside when all traffic goes through
   the tunnel; for IPsec with a certificate, automatic connection.
+- Automatic connection can be limited to cellular or Wi-Fi, and to certain domains.
+- New kind: an IKEv2 VPN for single domains in Safari and for accounts that select it. Choosing single apps would need
+  an MDM.
+- A web clip without the browser bar can open links to other websites without it as well.
 - Font collections (`.ttc`) are no longer accepted, because iOS does not support them in a profile.
 
 ## 0.11.1

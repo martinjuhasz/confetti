@@ -468,4 +468,49 @@ pub(super) const DE: &[(&str, &str)] = &[
         "Exactly as it appears in the AirPlay list.",
         "Genau so, wie es in der AirPlay-Liste steht.",
     ),
+    ("Connect automatically in", "Automatisch verbinden in"),
+    ("All networks", "Allen Netzen"),
+    ("Cellular only", "Nur Mobilfunk"),
+    ("Wi-Fi only", "Nur WLAN"),
+    (
+        "Connect only for these domains",
+        "Nur für diese Domains verbinden",
+    ),
+    (
+        "One per line. The device then connects when one of them is opened but cannot be found without the VPN. Leave empty to connect at once.",
+        "Eine je Zeile. Das Gerät verbindet sich dann, wenn eine davon geöffnet wird, aber ohne VPN nicht zu finden ist. Leer lassen, um sofort zu verbinden.",
+    ),
+    (
+        "Test address for these domains",
+        "Testadresse für diese Domains",
+    ),
+    (
+        "For domains that can also be found without the VPN: the device connects if this address does not answer.",
+        "Für Domains, die auch ohne VPN zu finden sind: Das Gerät verbindet sich, wenn diese Adresse nicht antwortet.",
+    ),
+    (
+        "VPN for single domains and accounts (IKEv2)",
+        "VPN für einzelne Domains und Konten (IKEv2)",
+    ),
+    (
+        "Only the domains below, opened in Safari, and accounts that select this VPN go through the tunnel; everything else connects directly. The device connects on its own when it is needed. Choosing single apps is possible only with an MDM.",
+        "Nur die Domains unten, in Safari geöffnet, und Konten, die dieses VPN auswählen, gehen durch den Tunnel; alles andere verbindet sich direkt. Das Gerät verbindet sich bei Bedarf selbst. Einzelne Apps lassen sich nur mit einem MDM auswählen.",
+    ),
+    ("What uses the VPN", "Was das VPN nutzt"),
+    ("Domains in Safari", "Domains in Safari"),
+    (
+        "One per line, for example intranet.example.org.",
+        "Eine je Zeile, zum Beispiel intranet.example.org.",
+    ),
+    ("Never for these domains", "Nie für diese Domains"),
+    ("One per line.", "Eine je Zeile."),
+    ("Connect through a VPN", "Über ein VPN verbinden"),
+    (
+        "A payload “VPN for single domains and accounts” of this profile.",
+        "Ein Inhalt „VPN für einzelne Domains und Konten“ aus diesem Profil.",
+    ),
+    (
+        "Open links to other websites without it as well",
+        "Auch Links zu anderen Websites ohne sie öffnen",
+    ),
 ];

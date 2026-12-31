@@ -45,9 +45,9 @@ That is the point: no Apple Business account, no push certificate, no supervisio
 
 ## Features
 
-- **25 payload kinds**, all of which work on an ordinary, unsupervised device with iOS 27:
+- **26 payload kinds**, all of which work on an ordinary, unsupervised device with iOS 27:
   - Accounts: mail (IMAP/POP with SMTP), CalDAV, CardDAV, calendar subscription, Exchange, LDAP, Google
-  - Network: Wi-Fi (shared password or 802.1X), VPN (WireGuard, IKEv2, IPsec, L2TP), encrypted DNS, cellular APN
+  - Network: Wi-Fi (shared password or 802.1X), VPN (WireGuard, IKEv2 also for single domains, IPsec, L2TP), encrypted DNS, cellular APN
   - Certificates: certificate, identity (PKCS #12), SCEP, ACME; Wi-Fi, VPN and mail payloads can refer to them
   - Device: web clip, passcode policy, restrictions, font, AirPrint printer, AirPlay password
 - **Custom payload (XML)** for everything without a form: paste the `<dict>` of any payload.

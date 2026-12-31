@@ -12,18 +12,97 @@ const IDENTITY_HELP: &str =
     "An “Identity”, SCEP or ACME payload of this profile. Add it there first, then select it here.";
 const ON_DEMAND_HELP: &str = "The device connects on its own as soon as it is online.";
 
-fn on_demand() -> Field {
-    Field::bool("on_demand", "Connect automatically", false).help(ON_DEMAND_HELP)
+/// When the device connects by itself. `render` turns the fields into rules, `import` reads them back.
+fn on_demand() -> Vec<Field> {
+    vec![
+        Field::bool("on_demand", "Connect automatically", false).help(ON_DEMAND_HELP),
+        Field::select(
+            "on_demand_network",
+            "Connect automatically in",
+            &[
+                ("Any", "All networks"),
+                ("Cellular", "Cellular only"),
+                ("WiFi", "Wi-Fi only"),
+            ],
+            "Any",
+        )
+        .show_if("on_demand", &["true"]),
+        Field::list(
+            "on_demand_exclude_ssids",
+            "Except in these Wi-Fi networks",
+            Format::Plain,
+        )
+        .help("One SSID per line. The connection stays off in these networks, for example at home.")
+        .show_if("on_demand", &["true"]),
+        Field::list("on_demand_domains", "Connect only for these domains", Format::Host)
+            .help("One per line. The device then connects when one of them is opened but cannot be found without the VPN. Leave empty to connect at once.")
+            .show_if("on_demand", &["true"]),
+        Field::formatted("on_demand_probe", "Test address for these domains", Format::HttpUrl)
+            .help("For domains that can also be found without the VPN: the device connects if this address does not answer.")
+            .show_if("on_demand", &["true"]),
+    ]
 }
 
-fn on_demand_exclude_ssids() -> Field {
-    Field::list(
-        "on_demand_exclude_ssids",
-        "Except in these Wi-Fi networks",
-        Format::Plain,
-    )
-    .help("One SSID per line. The connection stays off in these networks, for example at home.")
-    .show_if("on_demand", &["true"])
+/// The connection itself, the same for the whole device and for single domains.
+fn ikev2() -> Vec<Field> {
+    vec![
+                Field::text("name", "Connection name")
+                    .plist("UserDefinedName")
+                    .required(),
+                Field::formatted("server", "Server", Format::Host)
+                    .plist("IKEv2.RemoteAddress")
+                    .required()
+                    .help(HOST_HELP),
+                Field::text("remote_id", "Remote identifier")
+                    .plist("IKEv2.RemoteIdentifier")
+                    .required()
+                    .help("Usually the server name."),
+                Field::text("local_id", "Local identifier")
+                    .plist("IKEv2.LocalIdentifier")
+                    .required()
+                    .help("Usually the user name or the name in the client certificate."),
+                Field::select(
+                    "auth",
+                    "Sign-in",
+                    &[
+                        ("None", "User name and password (EAP)"),
+                        ("SharedSecret", "Shared secret"),
+                        ("Certificate", "Certificate"),
+                    ],
+                    "None",
+                )
+                .plist("IKEv2.AuthenticationMethod")
+                .group("Sign-in"),
+                Field::text("username", "User name")
+                    .plist("IKEv2.AuthName")
+                    .show_if("auth", &["None"]),
+                Field::secret("password", "Password")
+                    .plist("IKEv2.AuthPassword")
+                    .help(PASSWORD_HELP)
+                    .show_if("auth", &["None"]),
+                Field::secret("shared_secret", "Shared secret")
+                    .plist("IKEv2.SharedSecret")
+                    .required()
+                    .show_if("auth", &["SharedSecret"]),
+                Field::reference("identity", "Client certificate", IDENTITY)
+                    .plist("IKEv2.PayloadCertificateUUID")
+                    .required()
+                    .help(IDENTITY_HELP)
+                    .show_if("auth", &["Certificate"]),
+                Field::text("server_ca", "Name of the server CA")
+                    .plist("IKEv2.ServerCertificateIssuerCommonName")
+                    .help("Common name of the issuer. Needed when the server presents a certificate the device does not trust anyway.")
+                    .group("Connection"),
+        Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
+    ]
+}
+
+/// Lets an account use a VPN for single domains.
+pub(super) fn account_vpn() -> Field {
+    Field::reference("vpn", "Connect through a VPN", &["vpn_domains"])
+        .plist("VPNUUID")
+        .help("A payload “VPN for single domains and accounts” of this profile.")
+        .group("Connection")
 }
 
 fn restriction(key: &'static str, label: &'static str) -> Field {
@@ -239,6 +318,7 @@ pub(super) fn kinds() -> Vec<Kind> {
             ]
             .into_iter()
             .chain(smime())
+            .chain([account_vpn()])
             .collect(),
         },
         Kind {
@@ -277,6 +357,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     "LDAPSearchSettingScopeSubtree",
                 )
                 .plist("LDAPSearchSettings.0.LDAPSearchSettingScope"),
+                account_vpn(),
             ],
         },
         Kind {
@@ -296,6 +377,7 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .required(),
                 Field::text("description", "Label").plist("AccountDescription"),
                 Field::text("name", "Display name").plist("AccountName"),
+                account_vpn(),
             ],
         },
         Kind {
@@ -394,64 +476,48 @@ pub(super) fn kinds() -> Vec<Kind> {
             summary: "name",
             payload_type: "com.apple.vpn.managed",
             fixed: vec![("VPNType", json!("IKEv2"))],
-            fields: vec![
-                Field::text("name", "Connection name")
-                    .plist("UserDefinedName")
-                    .required(),
-                Field::formatted("server", "Server", Format::Host)
-                    .plist("IKEv2.RemoteAddress")
-                    .required()
-                    .help(HOST_HELP),
-                Field::text("remote_id", "Remote identifier")
-                    .plist("IKEv2.RemoteIdentifier")
-                    .required()
-                    .help("Usually the server name."),
-                Field::text("local_id", "Local identifier")
-                    .plist("IKEv2.LocalIdentifier")
-                    .required()
-                    .help("Usually the user name or the name in the client certificate."),
-                Field::select(
-                    "auth",
-                    "Sign-in",
-                    &[
-                        ("None", "User name and password (EAP)"),
-                        ("SharedSecret", "Shared secret"),
-                        ("Certificate", "Certificate"),
-                    ],
-                    "None",
+            fields: ikev2()
+                .into_iter()
+                .chain(on_demand())
+                .chain([Field::flag(
+                    "all_traffic",
+                    "Send all traffic through the VPN",
+                    false,
                 )
-                .plist("IKEv2.AuthenticationMethod")
-                .group("Sign-in"),
-                Field::text("username", "User name")
-                    .plist("IKEv2.AuthName")
-                    .show_if("auth", &["None"]),
-                Field::secret("password", "Password")
-                    .plist("IKEv2.AuthPassword")
-                    .help(PASSWORD_HELP)
-                    .show_if("auth", &["None"]),
-                Field::secret("shared_secret", "Shared secret")
-                    .plist("IKEv2.SharedSecret")
-                    .required()
-                    .show_if("auth", &["SharedSecret"]),
-                Field::reference("identity", "Client certificate", IDENTITY)
-                    .plist("IKEv2.PayloadCertificateUUID")
-                    .required()
-                    .help(IDENTITY_HELP)
-                    .show_if("auth", &["Certificate"]),
-                Field::text("server_ca", "Name of the server CA")
-                    .plist("IKEv2.ServerCertificateIssuerCommonName")
-                    .help("Common name of the issuer. Needed when the server presents a certificate the device does not trust anyway.")
-                    .group("Connection"),
-                on_demand(),
-                on_demand_exclude_ssids(),
-                Field::flag("pfs", "Perfect Forward Secrecy", false).plist("IKEv2.EnablePFS"),
-                Field::flag("all_traffic", "Send all traffic through the VPN", false)
-                    .plist("IKEv2.IncludeAllNetworks"),
-            ]
-            .into_iter()
-            .chain(vpn_exclusions())
-            .chain(vpn_dns())
-            .collect(),
+                .plist("IKEv2.IncludeAllNetworks")])
+                .chain(vpn_exclusions())
+                .chain(vpn_dns())
+                .collect(),
+        },
+        Kind {
+            id: "vpn_domains",
+            label: "VPN for single domains and accounts (IKEv2)",
+            category: "Network",
+            group: "network",
+            notice: Some(
+                "Only the domains below, opened in Safari, and accounts that select this VPN go through the tunnel; \
+                 everything else connects directly. The device connects on its own when it is needed. \
+                 Choosing single apps is possible only with an MDM.",
+            ),
+            summary: "name",
+            payload_type: "com.apple.vpn.managed.applayer",
+            fixed: vec![
+                ("VPNType", json!("IKEv2")),
+                ("OnDemandMatchAppEnabled", json!(true)),
+            ],
+            fields: ikev2()
+                .into_iter()
+                .chain([
+                    Field::list("safari_domains", "Domains in Safari", Format::Host)
+                        .plist("SafariDomains")
+                        .help("One per line, for example intranet.example.org.")
+                        .group("What uses the VPN"),
+                    Field::list("excluded_domains", "Never for these domains", Format::Host)
+                        .plist("ExcludedDomains")
+                        .help("One per line."),
+                ])
+                .chain(vpn_dns())
+                .collect(),
         },
         Kind {
             id: "vpn_ipsec",
@@ -496,11 +562,13 @@ pub(super) fn kinds() -> Vec<Kind> {
                 Field::secret("password", "Password")
                     .plist("IPSec.XAuthPassword")
                     .help(PASSWORD_HELP),
-                // Without a certificate the device would have to ask for the shared secret or password.
-                on_demand().show_if("auth", &["Certificate"]),
-                on_demand_exclude_ssids(),
             ]
             .into_iter()
+            // Without a certificate the device would have to ask for the shared secret or password.
+            .chain(on_demand().into_iter().map(|field| match field.key {
+                "on_demand" => field.show_if("auth", &["Certificate"]),
+                _ => field,
+            }))
             .chain(vpn_dns())
             .collect(),
         },
@@ -570,9 +638,10 @@ pub(super) fn kinds() -> Vec<Kind> {
                     .required()
                     .multiline()
                     .help("Contents of the .conf file (wg-quick), with [Interface] and [Peer]. Contains the private key and is stored encrypted."),
-                on_demand(),
-                on_demand_exclude_ssids(),
-            ],
+            ]
+            .into_iter()
+            .chain(on_demand())
+            .collect(),
         },
         Kind {
             id: "dns",

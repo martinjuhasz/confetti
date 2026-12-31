@@ -365,6 +365,7 @@ fn dav(
             Field::secret("password", "Password")
                 .plist(key("Password"))
                 .help(PASSWORD_HELP),
+            more::account_vpn(),
         ],
     }
 }
@@ -449,6 +450,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
             ]
             .into_iter()
             .chain(more::smime())
+            .chain([more::account_vpn()])
             .collect(),
         },
         dav(
@@ -480,6 +482,7 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                     .help("Full address of the .ics file."),
                 Field::text("username", "User name").plist("SubCalAccountUsername"),
                 Field::secret("password", "Password").plist("SubCalAccountPassword"),
+                more::account_vpn(),
             ],
         },
         Kind {
@@ -642,6 +645,9 @@ static KINDS: LazyLock<Vec<Kind>> = LazyLock::new(|| {
                 Field::bool("removable", "May be removed on the device", true)
                     .plist("IsRemovable"),
                 Field::bool("fullscreen", "Open without the browser bar", false).plist("FullScreen"),
+                Field::bool("stay_fullscreen", "Open links to other websites without it as well", false)
+                    .plist("IgnoreManifestScope")
+                    .show_if("fullscreen", &["true"]),
             ],
         },
     ]
