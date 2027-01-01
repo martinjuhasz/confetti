@@ -35,9 +35,12 @@ merged with the button on GitHub: the maintainer merges them locally and pushes 
 
 Renovate keeps the dependencies up to date there (`renovate.json`). It merges every update by itself, major
 versions included, once `.forgejo/workflows/ci.yml` passes: the checks above, and an image that builds and starts.
-A release stays a manual step.
 
 ## Releases
+
+Merged dependency updates are released by themselves: every night `.forgejo/workflows/release.yml`
+tags a patch version on Forgejo. If changes by people are waiting on `main` as well, it leaves the
+release to them. Everything else is released by hand:
 
 1. Bump `version` in `Cargo.toml`, run `cargo check`, and add a section to `CHANGELOG.md`.
 2. Tag the commit on `main` with `v<version>` and push the tag to the maintainer's Forgejo, which mirrors it to
