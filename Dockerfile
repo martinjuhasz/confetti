@@ -8,7 +8,7 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm run build
 
-FROM rust:1.100-slim-bookworm AS backend
+FROM rust:1.101-slim-bookworm AS backend
 WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY migrations ./migrations
