@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.3
+
+- Let Renovate merge dependency updates once the checks pass
+- Update all non-major dependencies
+- Update dependency node to v26
+- Update rust Docker tag to v1.101
+- Update Rust crate sqlx to 0.9.1
+- Update dependency typescript to v7
+
 ## 0.12.2
 
 - Profiles with mail, calendar or contacts accounts now tell you to remove an older version from the device before
