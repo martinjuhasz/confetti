@@ -33,6 +33,7 @@ fn from_row((id, name, email, last_login_at): UserRow) -> User {
     }
 }
 
+// Goes into SQL through AssertSqlSafe: a constant, never input.
 const COLUMNS: &str = "id, name, email, last_login_at";
 
 /// Creates the user on the first sign-in and otherwise refreshes name and email.
@@ -43,14 +44,14 @@ pub async fn upsert_on_login(
     email: Option<&str>,
 ) -> sqlx::Result<User> {
     let t = now();
-    let row: UserRow = sqlx::query_as(&format!(
+    let row: UserRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO users (subject, name, email, created_at, last_login_at)
          VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (subject) DO UPDATE SET
              name = excluded.name, email = excluded.email,
              last_login_at = excluded.last_login_at
          RETURNING {COLUMNS}"
-    ))
+    )))
     .bind(subject)
     .bind(name)
     .bind(email)

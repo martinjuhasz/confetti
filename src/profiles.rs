@@ -121,6 +121,7 @@ type SummaryRow = (
     i64,
 );
 
+// Goes into SQL through AssertSqlSafe: a constant, never input.
 const SUMMARY_SQL: &str =
     "SELECT p.id, p.name, p.description, p.organization, p.identifier, p.draft_dirty,
             p.archived_at, p.updated_at,
@@ -307,10 +308,11 @@ pub(crate) async fn write_secrets(
 
 pub(crate) async fn read_detail(state: &AppState, id: i64) -> Result<ProfileDetail, ApiError> {
     let mut conn = state.db.acquire().await?;
-    let row: Option<SummaryRow> = sqlx::query_as(&format!("{SUMMARY_SQL} WHERE p.id = ?"))
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?;
+    let row: Option<SummaryRow> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("{SUMMARY_SQL} WHERE p.id = ?")))
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
     let summary = summary(row.ok_or(ApiError::NotFound)?);
     let (draft, ids) = load_draft(&mut conn, id).await?;
     let secrets = load_secrets(&mut conn, &state.config.master_key, id).await?;
@@ -380,9 +382,9 @@ async fn list(
     _: CurrentUser,
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ProfileSummary>>, ApiError> {
-    let rows: Vec<SummaryRow> = sqlx::query_as(&format!(
+    let rows: Vec<SummaryRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SUMMARY_SQL} ORDER BY p.name COLLATE NOCASE, p.id"
-    ))
+    )))
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows.into_iter().map(summary).collect()))

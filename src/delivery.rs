@@ -80,6 +80,7 @@ type LinkRow = (
     Option<String>,
 );
 
+// Goes into SQL through AssertSqlSafe: a constant, never input.
 const LINK_COLUMNS: &str = "id, label, single_use, created_at, expires_at, revoked_at, use_count, last_used_at, last_version,
      (SELECT name FROM variants v WHERE v.id = download_links.variant_id)";
 
@@ -139,9 +140,9 @@ async fn list_links(
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<Link>>, ApiError> {
     profile_name(&state, id).await?;
-    let rows: Vec<LinkRow> = sqlx::query_as(&format!(
+    let rows: Vec<LinkRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {LINK_COLUMNS} FROM download_links WHERE profile_id = ? ORDER BY id DESC"
-    ))
+    )))
     .bind(id)
     .fetch_all(&state.db)
     .await?;
@@ -248,9 +249,9 @@ async fn create_link(
     .bind(variant_id)
     .fetch_one(&state.db)
     .await?;
-    let row: LinkRow = sqlx::query_as(&format!(
+    let row: LinkRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {LINK_COLUMNS} FROM download_links WHERE id = ?"
-    ))
+    )))
     .bind(link_id)
     .fetch_one(&state.db)
     .await?;
