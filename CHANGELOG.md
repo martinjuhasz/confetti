@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.4
+
+- Update dependency svelte to ^5.63.1
+
 ## 0.12.3
 
 - Let Renovate merge dependency updates once the checks pass
